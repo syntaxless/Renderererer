@@ -3,6 +3,7 @@ import JSZip from 'jszip';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { ThreeMFLoader } from 'three/addons/loaders/3MFLoader.js';
 import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 import { MTLLoader } from 'three/addons/loaders/MTLLoader.js';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
@@ -741,9 +742,9 @@ window.addEventListener('drop', (event) => {
 
 async function loadFiles(files) {
   if (!files.length) return;
-  const supported = ['glb','gltf','obj','stl','fbx','usdz'];
+  const supported = ['glb','gltf','3mf','obj','stl','fbx','usdz'];
   const primary = files.find((file) => supported.includes(extension(file.name)));
-  if (!primary) return showToast('Choose a GLB, GLTF, OBJ, STL, FBX or USDZ file');
+  if (!primary) return showToast('Choose a GLB, GLTF, 3MF, OBJ, STL, FBX or USDZ file');
   showStatus(`Opening ${primary.name}…`);
   const objectUrls = [];
   try {
@@ -769,6 +770,7 @@ async function loadFiles(files) {
         loaded = gltf.scene;
         break;
       }
+      case '3mf': loaded = await new ThreeMFLoader(manager).loadAsync(sourceUrl); break;
       case 'obj': {
         const loader = new OBJLoader(manager);
         const mtl = files.find((file) => extension(file.name) === 'mtl');
