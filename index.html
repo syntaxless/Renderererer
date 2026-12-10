@@ -6,7 +6,7 @@
   <meta name="description" content="Renderererer — a focused 3D product photography studio for high-resolution transparent renders." />
   <title>Renderererer</title>
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
-  <link rel="stylesheet" href="./styles.css?v=20261023-3" />
+  <link rel="stylesheet" href="./styles.css?v=20261210-1" />
   <script type="importmap">
     {
       "imports": {
@@ -275,32 +275,57 @@
             </section>
 
             <section class="control-section">
-              <div class="section-heading"><span>Material library</span><span class="section-hint">One click</span></div>
-              <div class="material-grid" role="group" aria-label="Material presets">
-                <button type="button" data-material-preset="matte-plastic"><i class="material-sphere matte-black"></i><span>Matte plastic</span></button>
-                <button type="button" data-material-preset="satin-plastic"><i class="material-sphere satin-black"></i><span>Satin plastic</span></button>
-                <button type="button" data-material-preset="rubber"><i class="material-sphere rubber"></i><span>Rubber</span></button>
-                <button type="button" data-material-preset="nickel"><i class="material-sphere nickel"></i><span>Nickel</span></button>
-                <button type="button" data-material-preset="aluminum"><i class="material-sphere aluminum"></i><span>Aluminum</span></button>
-                <button type="button" data-material-preset="brass"><i class="material-sphere brass"></i><span>Brass</span></button>
-                <button type="button" data-material-preset="eco-green"><i class="material-sphere eco-green"></i><span>Eco green</span></button>
-                <button type="button" data-material-preset="original"><i class="material-sphere original"></i><span>Original</span></button>
+              <div class="section-heading"><span>Material library</span><span class="section-hint">Reusable</span></div>
+              <div class="material-toolbar">
+                <div class="select-wrap"><select id="materialCategoryFilter" aria-label="Filter material category"></select></div>
+                <button class="button secondary compact-button" id="autoAssignMaterials" type="button">Auto assign</button>
               </div>
+              <div class="material-grid" id="materialLibraryGrid" role="group" aria-label="Material presets"></div>
+              <p class="material-library-empty" id="materialLibraryEmpty" hidden>No materials in this category.</p>
+              <div class="material-preset-editor">
+                <input id="materialPresetName" type="text" placeholder="Preset name" aria-label="Material preset name" />
+                <div class="select-wrap"><select id="materialPresetCategory" aria-label="Material preset category"></select></div>
+                <div class="material-preset-actions">
+                  <button class="button secondary" id="saveNewMaterialPreset" type="button" disabled>Save new</button>
+                  <button class="button secondary" id="updateMaterialPreset" type="button" disabled>Update</button>
+                  <button class="icon-button danger" id="deleteMaterialPreset" type="button" title="Delete material preset" aria-label="Delete material preset" disabled>×</button>
+                </div>
+              </div>
+              <div class="library-file-actions"><button id="exportMaterialLibrary" type="button">Export library</button><button id="importMaterialLibraryButton" type="button">Import</button><button id="resetMaterialLibrary" type="button">Restore defaults</button></div>
+              <input id="importMaterialLibraryInput" type="file" accept="application/json,.json" hidden />
 
               <div class="color-control"><label for="materialColor">Base color</label><div class="color-input-wrap"><input id="materialColor" type="color" value="#252525" disabled /><input id="materialHex" type="text" value="#252525" maxlength="7" spellcheck="false" aria-label="Material hex color" disabled /></div></div>
               <div class="control-row compact-control-row"><div class="range-heading"><label for="materialRoughness">Roughness</label><span class="range-number"><input id="materialRoughnessValue" type="number" min="0" max="100" step="1" value="50" aria-label="Material roughness percentage" disabled /></span></div><input id="materialRoughness" type="range" min="0" max="1" step="0.01" value="0.5" disabled /></div>
               <div class="control-row compact-control-row"><div class="range-heading"><label for="materialMetalness">Metalness</label><span class="range-number"><input id="materialMetalnessValue" type="number" min="0" max="100" step="1" value="0" aria-label="Material metalness percentage" disabled /></span></div><input id="materialMetalness" type="range" min="0" max="1" step="0.01" value="0" disabled /></div>
+              <details class="material-advanced">
+                <summary>Advanced material controls</summary>
+                <div class="control-row compact-control-row"><div class="range-heading"><label for="materialClearcoat">Clearcoat</label><span class="range-number"><input id="materialClearcoatValue" type="number" min="0" max="100" step="1" value="0" disabled /></span></div><input id="materialClearcoat" type="range" min="0" max="1" step="0.01" value="0" disabled /></div>
+                <div class="control-row compact-control-row"><div class="range-heading"><label for="materialClearcoatRoughness">Coat roughness</label><span class="range-number"><input id="materialClearcoatRoughnessValue" type="number" min="0" max="100" step="1" value="50" disabled /></span></div><input id="materialClearcoatRoughness" type="range" min="0" max="1" step="0.01" value=".5" disabled /></div>
+                <div class="control-row compact-control-row"><div class="range-heading"><label for="materialTransmission">Transmission</label><span class="range-number"><input id="materialTransmissionValue" type="number" min="0" max="100" step="1" value="0" disabled /></span></div><input id="materialTransmission" type="range" min="0" max="1" step="0.01" value="0" disabled /></div>
+                <div class="control-row compact-control-row"><div class="range-heading"><label for="materialIor">IOR</label><span class="range-number"><input id="materialIorValue" type="number" min="1" max="2.5" step=".01" value="1.5" disabled /></span></div><input id="materialIor" type="range" min="1" max="2.5" step=".01" value="1.5" disabled /></div>
+                <div class="control-row compact-control-row"><div class="range-heading"><label for="materialOpacity">Opacity</label><span class="range-number"><input id="materialOpacityValue" type="number" min="0" max="100" step="1" value="100" disabled /></span></div><input id="materialOpacity" type="range" min="0" max="1" step=".01" value="1" disabled /></div>
+                <div class="control-row compact-control-row"><div class="range-heading"><label for="materialEnvIntensity">Reflections</label><span class="range-number"><input id="materialEnvIntensityValue" type="number" min="0" max="250" step="1" value="100" disabled /></span></div><input id="materialEnvIntensity" type="range" min="0" max="2.5" step=".01" value="1" disabled /></div>
+              </details>
             </section>
 
             <section class="control-section">
               <div class="section-heading"><span>Surface textures</span><span class="section-hint">Uses model UVs</span></div>
-              <div class="asset-buttons">
+              <div class="asset-buttons texture-channel-grid">
                 <button class="asset-button" id="baseTextureButton" type="button" disabled><span>Color texture</span><small id="baseTextureStatus">None</small></button>
                 <button class="asset-button" id="normalTextureButton" type="button" disabled><span>Normal texture</span><small id="normalTextureStatus">None</small></button>
+                <button class="asset-button" id="roughnessTextureButton" type="button" disabled><span>Roughness</span><small id="roughnessTextureStatus">None</small></button>
+                <button class="asset-button" id="metalnessTextureButton" type="button" disabled><span>Metalness</span><small id="metalnessTextureStatus">None</small></button>
+                <button class="asset-button" id="aoTextureButton" type="button" disabled><span>Ambient occlusion</span><small id="aoTextureStatus">None</small></button>
               </div>
+              <div class="control-row compact-control-row"><div class="range-heading"><label for="materialNormalStrength">Normal strength</label><span class="range-number"><input id="materialNormalStrengthValue" type="number" min="0" max="200" step="1" value="0" disabled /></span></div><input id="materialNormalStrength" type="range" min="0" max="2" step=".01" value="0" disabled /></div>
+              <div class="control-row compact-control-row"><div class="range-heading"><label for="materialTextureScale">Texture scale</label><span class="range-number"><input id="materialTextureScaleValue" type="number" min=".1" max="50" step=".1" value="1" disabled /></span></div><input id="materialTextureScale" type="range" min=".1" max="50" step=".1" value="1" disabled /></div>
+              <div class="control-row compact-control-row"><div class="range-heading"><label for="materialTextureRotation">Texture rotation</label><span class="range-number"><input id="materialTextureRotationValue" type="number" min="-180" max="180" step="1" value="0" disabled /></span></div><input id="materialTextureRotation" type="range" min="-180" max="180" step="1" value="0" disabled /></div>
               <button class="text-button full-width-text-button" id="clearMaterialTextures" type="button" disabled>Clear selected textures</button>
               <input id="baseTextureInput" type="file" accept="image/png,image/jpeg,image/webp" hidden />
               <input id="normalTextureInput" type="file" accept="image/png,image/jpeg,image/webp" hidden />
+              <input id="roughnessTextureInput" type="file" accept="image/png,image/jpeg,image/webp" hidden />
+              <input id="metalnessTextureInput" type="file" accept="image/png,image/jpeg,image/webp" hidden />
+              <input id="aoTextureInput" type="file" accept="image/png,image/jpeg,image/webp" hidden />
             </section>
 
             <section class="control-section label-section">
@@ -312,6 +337,7 @@
 
               <div class="label-controls" id="labelControls" hidden>
                 <div class="label-control-heading"><strong id="selectedLabelName">Label</strong><button class="icon-button label-delete" id="deleteSelectedLabel" type="button" title="Delete label" aria-label="Delete selected label"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 8l8 8M16 8l-8 8"/></svg></button></div>
+                <div class="label-flip-actions"><button class="button secondary" id="labelFlipX" type="button" aria-pressed="false">Flip horizontal</button><button class="button secondary" id="labelFlipY" type="button" aria-pressed="false">Flip vertical</button></div>
                 <div class="control-row compact-control-row"><div class="range-heading"><label for="labelScale">Size</label><span class="range-number has-unit"><input id="labelScaleValue" type="number" min="10" max="300" step="1" value="100" /><span>%</span></span></div><input id="labelScale" type="range" min="0.1" max="3" step="0.01" value="1" /></div>
                 <div class="control-row compact-control-row"><div class="range-heading"><label for="labelRotation">Rotate</label><span class="range-number has-unit"><input id="labelRotationValue" type="number" min="-180" max="180" step="1" value="0" /><span>°</span></span></div><input id="labelRotation" type="range" min="-180" max="180" step="1" value="0" /></div>
                 <div class="control-row compact-control-row"><div class="range-heading"><label for="labelPositionX">Position X</label><span class="range-number has-unit"><input id="labelPositionXValue" type="number" min="-100" max="100" step="1" value="0" /><span>%</span></span></div><input id="labelPositionX" type="range" min="-100" max="100" step="1" value="0" /></div>
@@ -359,6 +385,6 @@
   </div>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
-  <script type="module" src="./app.js?v=20261209-2"></script>
+  <script type="module" src="./app.js?v=20261210-1"></script>
 </body>
 </html>
