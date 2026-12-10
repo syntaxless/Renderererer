@@ -31,6 +31,7 @@ const state = {
   modelScale: 1,
   centerline: { x: 0, y: 0, z: 0 },
   baseObjectPosition: new THREE.Vector3(),
+  basePivotPosition: new THREE.Vector3(),
   pivotReferenceSize: new THREE.Vector3(1, 1, 1),
 };
 
@@ -230,17 +231,18 @@ function normalizeObject(object) {
   object.updateMatrixWorld(true);
   const normalizedBox = new THREE.Box3().setFromObject(object);
   const normalizedCenter = normalizedBox.getCenter(new THREE.Vector3());
-  object.position.x -= normalizedCenter.x;
-  object.position.z -= normalizedCenter.z;
-  object.position.y -= normalizedBox.min.y;
-  object.updateMatrixWorld(true);
+  const normalizedSize = normalizedBox.getSize(new THREE.Vector3());
+  object.position.sub(normalizedCenter);
+  state.basePivotPosition.set(0, normalizedSize.y / 2, 0);
+  pivotRoot.position.copy(state.basePivotPosition);
+  pivotRoot.updateMatrixWorld(true);
   state.objectBounds = new THREE.Box3().setFromObject(object);
   state.baseObjectPosition.copy(object.position);
   state.objectBounds.getSize(state.pivotReferenceSize);
   state.baseScale = object.scale.x;
   state.modelScale = 1;
   state.centerline = { x: 0, y: 0, z: 0 };
-  pivotRoot.position.set(0, 0, 0);
+  pivotRoot.position.copy(state.basePivotPosition);
   setRangePair('modelScale', 'scaleValue', 1, 100);
   setRangePair('centerlineX', 'centerlineXValue', 0);
   setRangePair('centerlineY', 'centerlineYValue', 0);
@@ -255,7 +257,7 @@ function applyCenterline() {
     state.pivotReferenceSize.y * scale * state.centerline.y / 100,
     state.pivotReferenceSize.z * scale * state.centerline.z / 100,
   );
-  pivotRoot.position.copy(offset);
+  pivotRoot.position.copy(state.basePivotPosition).add(offset);
   currentObject.position.copy(state.baseObjectPosition).sub(offset);
   scene.updateMatrixWorld(true);
 }
@@ -273,7 +275,15 @@ function resetCenterline(showMessage = true) {
   setRangePair('centerlineZ', 'centerlineZValue', 0);
   applyCenterline();
   $$('.angle-grid button').forEach((button) => button.classList.remove('active'));
-  if (showMessage) showToast('Centerline reset');
+  if (showMessage) showToast('Automatic pivot restored');
+}
+
+function setObjectFrontOrientation() {
+  modelPivot.rotation.y = 0;
+  setRangePair('rotation', 'rotationValue', 0);
+  resetAngleBaseline(false);
+  fitCameraToObject('front');
+  showToast('Current model orientation set as front');
 }
 
 function getBounds() {
@@ -1449,15 +1459,12 @@ function cancelLabelPlacement(showMessage = true) {
 }
 
 function makeLabelMaterial(texture) {
-  return new THREE.MeshPhysicalMaterial({
+  return new THREE.MeshBasicMaterial({
     color: 0xffffff,
     map: texture,
     transparent: true,
     alphaTest: .015,
-    roughness: .4,
-    metalness: 0,
-    clearcoat: .12,
-    clearcoatRoughness: .55,
+    toneMapped: false,
     side: THREE.FrontSide,
     polygonOffset: true,
     polygonOffsetFactor: -4,
@@ -1820,6 +1827,7 @@ bindRangePair({
   onChange: (value) => setCenterline('z', value),
 });
 $('#resetCenterline').addEventListener('click', () => resetCenterline(true));
+$('#setObjectFront').addEventListener('click', setObjectFrontOrientation);
 $('#autoRotate').addEventListener('change', (event) => { controls.autoRotate = event.target.checked; controls.autoRotateSpeed = 1.1; });
 $('#groundToggle').addEventListener('change', (event) => { floor.visible = event.target.checked; });
 $('#gridToggle').addEventListener('change', (event) => { grid.visible = event.target.checked; });
