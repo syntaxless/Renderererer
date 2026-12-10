@@ -36,6 +36,26 @@ const state = {
 const CAMERA_PRESET_KEY = 'product-shot-studio.camera-presets.v1';
 let cameraPresets = readCameraPresets();
 
+const materialPresets = {
+  'matte-plastic': { color: '#151817', roughness: .78, metalness: .01 },
+  'satin-plastic': { color: '#202423', roughness: .42, metalness: .02 },
+  rubber: { color: '#090b0a', roughness: .92, metalness: 0 },
+  nickel: { color: '#c5c9c7', roughness: .27, metalness: .96 },
+  aluminum: { color: '#b8c0c3', roughness: .36, metalness: .9 },
+  brass: { color: '#b7862e', roughness: .26, metalness: 1 },
+  'eco-green': { color: '#7dc244', roughness: .34, metalness: 0 },
+};
+const raycaster = new THREE.Raycaster();
+const pointer = new THREE.Vector2();
+const originalMaterials = new Map();
+const meshPathIndex = new Map();
+let selectedMesh = null;
+let selectedLabel = null;
+let selectionHelper = null;
+let pointerDown = null;
+let pendingLabel = null;
+let productLabels = [];
+
 const scene = new THREE.Scene();
 const pivotRoot = new THREE.Group();
 const modelPivot = new THREE.Group();
@@ -117,6 +137,7 @@ scene.add(grid);
 let currentObject = createDemoProduct();
 orientationPivot.add(currentObject);
 prepareObject(currentObject, false);
+initializeAppearanceWorkspace(currentObject);
 
 function createDemoProduct() {
   const root = new THREE.Group();
@@ -128,44 +149,53 @@ function createDemoProduct() {
   const rubberMaterial = new THREE.MeshStandardMaterial({ color: 0x090b0a, roughness: 0.8, metalness: 0 });
 
   const body = new THREE.Mesh(new RoundedBoxGeometry(3.5, 2.25, 1.7, 8, 0.18), bodyMaterial);
+  body.name = 'Outer case';
   body.position.y = 1.2;
   root.add(body);
 
   const front = new THREE.Mesh(new RoundedBoxGeometry(2.75, 1.35, 0.08, 6, 0.09), insetMaterial);
+  front.name = 'Front panel';
   front.position.set(0, 1.25, 0.88);
   root.add(front);
 
   const screen = new THREE.Mesh(new RoundedBoxGeometry(1.05, 0.5, 0.045, 5, 0.05), glassMaterial);
+  screen.name = 'Display';
   screen.position.set(-0.55, 1.47, 0.935);
   root.add(screen);
 
   const charge = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.1), new THREE.MeshBasicMaterial({ color: 0x7dc244, toneMapped: false }));
+  charge.name = 'Charge indicator';
   charge.position.set(-0.67, 1.44, 0.961);
   root.add(charge);
 
   for (let i = 0; i < 3; i++) {
     const port = new THREE.Mesh(new THREE.CylinderGeometry(0.145, 0.145, 0.04, 32), rubberMaterial);
+    port.name = `Front port ${i + 1}`;
     port.rotation.x = Math.PI / 2;
     port.position.set(0.5 + i * 0.42, 1.45, 0.955);
     root.add(port);
   }
 
   const accent = new THREE.Mesh(new RoundedBoxGeometry(2.8, 0.11, 0.055, 4, 0.035), greenMaterial);
+  accent.name = 'Green accent';
   accent.position.set(0, 0.76, 0.955);
   root.add(accent);
 
   const handle = new THREE.Mesh(new THREE.TorusGeometry(0.77, 0.12, 20, 64, Math.PI), bodyMaterial);
+  handle.name = 'Handle';
   handle.rotation.z = Math.PI;
   handle.scale.y = 0.72;
   handle.position.set(0, 2.45, 0);
   root.add(handle);
   const grip = new THREE.Mesh(new RoundedBoxGeometry(1.45, 0.23, 0.3, 5, 0.08), rubberMaterial);
+  grip.name = 'Handle grip';
   grip.position.set(0, 2.46, 0);
   root.add(grip);
 
   [-1, 1].forEach((x) => {
     [-.55, .55].forEach((z) => {
       const foot = new THREE.Mesh(new RoundedBoxGeometry(0.42, 0.13, 0.38, 4, 0.04), rubberMaterial);
+      foot.name = `Rubber foot ${x < 0 ? 'left' : 'right'} ${z < 0 ? 'rear' : 'front'}`;
       foot.position.set(x * 1.25, 0.08, z);
       root.add(foot);
     });
@@ -332,6 +362,7 @@ new ResizeObserver(resizeRenderer).observe(stage);
 function renderLoop() {
   requestAnimationFrame(renderLoop);
   controls.update();
+  selectionHelper?.update();
   renderer.render(scene, activeCamera);
 }
 renderLoop();
@@ -804,6 +835,7 @@ async function loadFiles(files) {
 }
 
 function replaceCurrentObject(object, name, fileCount) {
+  clearAppearanceWorkspace();
   disposeObject(currentObject);
   orientationPivot.remove(currentObject);
   currentObject = object;
@@ -813,6 +845,7 @@ function replaceCurrentObject(object, name, fileCount) {
   orientationPivot.rotation.set(0, 0, 0);
   orientationPivot.add(currentObject);
   prepareObject(currentObject);
+  initializeAppearanceWorkspace(currentObject);
   state.objectName = name.replace(/\.[^.]+$/, '');
   $('#fileName').textContent = name;
   $('#fileMeta').textContent = fileCount > 1 ? `${fileCount} files` : extension(name).toUpperCase();
@@ -834,6 +867,604 @@ function disposeObject(root) {
 }
 
 function extension(name) { return name.split('.').pop().toLowerCase(); }
+
+function switchSidebarTab(name) {
+  $$('[data-side-tab]').forEach((button) => {
+    const active = button.dataset.sideTab === name;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-selected', String(active));
+  });
+  $$('[data-side-view]').forEach((view) => {
+    const active = view.dataset.sideView === name;
+    view.classList.toggle('active', active);
+    view.hidden = !active;
+  });
+}
+
+function materialArray(mesh) {
+  if (!mesh?.material) return [];
+  return Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+}
+
+function initializeAppearanceWorkspace(root) {
+  originalMaterials.clear();
+  meshPathIndex.clear();
+  productLabels = [];
+  const visit = (node, path) => {
+    node.children.forEach((child, index) => {
+      const label = (child.name || child.type || 'object').replace(/[\\/]/g, '-');
+      const childPath = `${path}/${label}[${index}]`;
+      if (child.isMesh && !child.userData.isProductLabel) {
+        const materials = materialArray(child);
+        child.userData.rendererPath = childPath;
+        child.userData.rendererOriginalMaterialKey = materials.map((material) => material.uuid).join('|');
+        child.userData.rendererEdited = false;
+        originalMaterials.set(child, materials.map((material) => material.clone()));
+        meshPathIndex.set(childPath, child);
+      }
+      visit(child, childPath);
+    });
+  };
+  visit(root, 'root');
+  clearSelection();
+  renderLabelList();
+  updateMaterialUi();
+}
+
+function clearAppearanceWorkspace() {
+  cancelLabelPlacement(false);
+  if (selectionHelper) {
+    scene.remove(selectionHelper);
+    selectionHelper.geometry?.dispose?.();
+    selectionHelper.material?.dispose?.();
+    selectionHelper = null;
+  }
+  selectedMesh = null;
+  selectedLabel = null;
+  productLabels = [];
+  originalMaterials.clear();
+  meshPathIndex.clear();
+}
+
+function setSelectionHelper(object) {
+  if (selectionHelper) {
+    scene.remove(selectionHelper);
+    selectionHelper.geometry?.dispose?.();
+    selectionHelper.material?.dispose?.();
+  }
+  selectionHelper = object ? new THREE.BoxHelper(object, 0x7dc244) : null;
+  if (selectionHelper) {
+    selectionHelper.material.depthTest = false;
+    selectionHelper.material.transparent = true;
+    selectionHelper.material.opacity = .82;
+    selectionHelper.renderOrder = 999;
+    scene.add(selectionHelper);
+  }
+}
+
+function clearSelection() {
+  selectedMesh = null;
+  selectedLabel = null;
+  setSelectionHelper(null);
+  updateMaterialUi();
+  renderLabelList();
+}
+
+function selectMesh(mesh) {
+  if (!mesh || mesh.userData.isProductLabel) return;
+  selectedMesh = mesh;
+  selectedLabel = null;
+  setSelectionHelper(mesh);
+  updateMaterialUi();
+  renderLabelList();
+  switchSidebarTab('appearance');
+}
+
+function selectLabel(label) {
+  if (!label?.userData.isProductLabel) return;
+  selectedLabel = label;
+  selectedMesh = null;
+  setSelectionHelper(label);
+  updateMaterialUi();
+  renderLabelList();
+  updateLabelControls();
+  switchSidebarTab('appearance');
+}
+
+function selectedTargets() {
+  if (!selectedMesh) return [];
+  if (!$('#applyMatchingMaterial').checked) return [selectedMesh];
+  const key = selectedMesh.userData.rendererOriginalMaterialKey;
+  const targets = [];
+  currentObject.traverse((child) => {
+    if (child.isMesh && !child.userData.isProductLabel && child.userData.rendererOriginalMaterialKey === key) targets.push(child);
+  });
+  return targets;
+}
+
+function pbrClone(material) {
+  if (material?.isMeshStandardMaterial) return material.clone();
+  const cloned = new THREE.MeshStandardMaterial({
+    color: material?.color?.clone?.() || new THREE.Color(0xb8bdbb),
+    roughness: Number.isFinite(material?.roughness) ? material.roughness : .5,
+    metalness: Number.isFinite(material?.metalness) ? material.metalness : 0,
+    map: material?.map || null,
+    normalMap: material?.normalMap || null,
+    bumpMap: material?.bumpMap || null,
+    bumpScale: Number.isFinite(material?.bumpScale) ? material.bumpScale : 1,
+    alphaMap: material?.alphaMap || null,
+    transparent: Boolean(material?.transparent),
+    opacity: Number.isFinite(material?.opacity) ? material.opacity : 1,
+    side: material?.side ?? THREE.FrontSide,
+  });
+  cloned.name = material?.name || 'Product material';
+  return cloned;
+}
+
+function ensureEditableMaterials(mesh) {
+  if (!mesh.userData.rendererEdited) {
+    const editable = materialArray(mesh).map(pbrClone);
+    mesh.material = Array.isArray(mesh.material) ? editable : editable[0];
+    mesh.userData.rendererEdited = true;
+  }
+  return materialArray(mesh);
+}
+
+function resetMeshMaterial(mesh) {
+  const originals = originalMaterials.get(mesh);
+  if (!originals) return;
+  const current = materialArray(mesh);
+  current.forEach((material) => material.dispose?.());
+  const restored = originals.map((material) => material.clone());
+  mesh.material = Array.isArray(mesh.material) ? restored : restored[0];
+  mesh.userData.rendererEdited = false;
+}
+
+function applyMaterialPreset(name) {
+  if (!selectedMesh) return showToast('Click a part before choosing a material');
+  const targets = selectedTargets();
+  if (name === 'original') {
+    targets.forEach(resetMeshMaterial);
+    updateMaterialUi();
+    showToast(`Restored ${targets.length > 1 ? `${targets.length} matching parts` : 'the original material'}`);
+    return;
+  }
+  const preset = materialPresets[name];
+  if (!preset) return;
+  targets.forEach((mesh) => {
+    ensureEditableMaterials(mesh).forEach((material) => {
+      material.color?.set(preset.color);
+      material.roughness = preset.roughness;
+      material.metalness = preset.metalness;
+      if ('clearcoat' in material) material.clearcoat = name === 'satin-plastic' ? .18 : 0;
+      material.needsUpdate = true;
+    });
+  });
+  updateMaterialUi();
+  showToast(`Applied ${name.replaceAll('-', ' ')}${targets.length > 1 ? ` to ${targets.length} parts` : ''}`);
+}
+
+function applyMaterialValue(property, value) {
+  if (!selectedMesh) return;
+  selectedTargets().forEach((mesh) => {
+    ensureEditableMaterials(mesh).forEach((material) => {
+      if (property === 'color') material.color?.set(value);
+      else material[property] = value;
+      material.needsUpdate = true;
+    });
+  });
+  updateMaterialUi(false);
+}
+
+function materialDisplayName(mesh) {
+  const material = materialArray(mesh)[0];
+  return material?.name || `${mesh.geometry?.attributes?.position?.count || 0} vertices`;
+}
+
+function setAppearanceInputsEnabled(enabled) {
+  ['materialColor','materialHex','materialRoughness','materialRoughnessValue','materialMetalness','materialMetalnessValue','baseTextureButton','normalTextureButton','clearMaterialTextures'].forEach((id) => {
+    const element = $(`#${id}`);
+    if (element) element.disabled = !enabled;
+  });
+  $$('[data-material-preset]').forEach((button) => { button.disabled = !enabled; });
+}
+
+function updateMaterialUi(writeControls = true) {
+  const name = $('#selectedPartName');
+  const meta = $('#selectedPartMeta');
+  const status = $('#selectionStatus');
+  if (!selectedMesh) {
+    name.textContent = selectedLabel ? selectedLabel.userData.labelName : 'Click a part in the model';
+    meta.textContent = selectedLabel ? 'Label selected. Adjust it in the Labels section.' : 'Orbit normally; click without dragging to select.';
+    status.textContent = selectedLabel ? 'Label' : 'None';
+    status.classList.toggle('ready', Boolean(selectedLabel));
+    setAppearanceInputsEnabled(false);
+    $('#baseTextureStatus').textContent = 'None';
+    $('#normalTextureStatus').textContent = 'None';
+    return;
+  }
+  const material = materialArray(selectedMesh)[0];
+  name.textContent = selectedMesh.name || 'Unnamed part';
+  meta.textContent = materialDisplayName(selectedMesh);
+  status.textContent = 'Ready';
+  status.classList.add('ready');
+  setAppearanceInputsEnabled(true);
+  if (writeControls && material) {
+    const hex = `#${material.color?.getHexString?.() || 'b8bdbb'}`;
+    $('#materialColor').value = hex;
+    $('#materialHex').value = hex.toUpperCase();
+    setRangePair('materialRoughness', 'materialRoughnessValue', Number(material.roughness ?? .5), Number(material.roughness ?? .5) * 100);
+    setRangePair('materialMetalness', 'materialMetalnessValue', Number(material.metalness ?? 0), Number(material.metalness ?? 0) * 100);
+  }
+  $('#baseTextureStatus').textContent = material?.map?.userData?.rendererFileName || material?.map?.name || (material?.map ? 'Embedded' : 'None');
+  $('#normalTextureStatus').textContent = material?.normalMap?.userData?.rendererFileName || material?.normalMap?.name || (material?.normalMap ? 'Embedded' : 'None');
+}
+
+function fileToDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(reader.error || new Error('File reading failed'));
+    reader.readAsDataURL(file);
+  });
+}
+
+function imageSize(dataUrl) {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => resolve({ width: image.naturalWidth, height: image.naturalHeight });
+    image.onerror = () => reject(new Error('Image could not be opened'));
+    image.src = dataUrl;
+  });
+}
+
+function textureFromDataUrl(dataUrl, fileName, colorTexture = false) {
+  return new Promise((resolve, reject) => {
+    new THREE.TextureLoader().load(dataUrl, (texture) => {
+      texture.flipY = false;
+      texture.colorSpace = colorTexture ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+      texture.name = fileName || 'Uploaded texture';
+      texture.userData.rendererDataUrl = dataUrl;
+      texture.userData.rendererFileName = fileName || 'Uploaded texture';
+      texture.needsUpdate = true;
+      resolve(texture);
+    }, undefined, reject);
+  });
+}
+
+async function applyTextureFile(file, slot) {
+  if (!selectedMesh) return showToast('Click a part before adding a texture');
+  if (!selectedMesh.geometry?.attributes?.uv) return showToast('This part has no UV coordinates. Place the image as a label instead.');
+  showStatus(`Adding ${file.name}…`);
+  try {
+    const dataUrl = await fileToDataUrl(file);
+    const colorTexture = slot === 'map';
+    const targets = selectedTargets().filter((mesh) => mesh.geometry?.attributes?.uv);
+    for (const mesh of targets) {
+      const texture = await textureFromDataUrl(dataUrl, file.name, colorTexture);
+      ensureEditableMaterials(mesh).forEach((material) => {
+        material[slot] = texture;
+        if (slot === 'map') material.color?.set(0xffffff);
+        material.needsUpdate = true;
+      });
+    }
+    updateMaterialUi();
+    showToast(`Added ${file.name}`);
+  } catch (error) {
+    console.error(error);
+    showToast('That texture could not be opened');
+  } finally {
+    hideStatus();
+  }
+}
+
+function clearSelectedTextures() {
+  if (!selectedMesh) return;
+  selectedTargets().forEach((mesh) => {
+    ensureEditableMaterials(mesh).forEach((material) => {
+      material.map = null;
+      material.normalMap = null;
+      material.needsUpdate = true;
+    });
+  });
+  updateMaterialUi();
+  showToast('Cleared selected textures');
+}
+
+async function beginLabelPlacement(file) {
+  try {
+    const dataUrl = await fileToDataUrl(file);
+    const dimensions = await imageSize(dataUrl);
+    pendingLabel = { dataUrl, fileName: file.name, aspect: dimensions.width / dimensions.height };
+    $('#placementHint').hidden = false;
+    stage.classList.add('placing-label');
+    showToast('Click the model surface where the label belongs');
+  } catch (error) {
+    console.error(error);
+    showToast('That label image could not be opened');
+  }
+}
+
+function cancelLabelPlacement(showMessage = true) {
+  pendingLabel = null;
+  stage.classList.remove('placing-label');
+  $('#placementHint').hidden = true;
+  if (showMessage) showToast('Label placement cancelled');
+}
+
+function makeLabelMaterial(texture) {
+  return new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    map: texture,
+    transparent: true,
+    alphaTest: .015,
+    roughness: .4,
+    metalness: 0,
+    side: THREE.DoubleSide,
+    polygonOffset: true,
+    polygonOffsetFactor: -4,
+    polygonOffsetUnits: -4,
+  });
+}
+
+async function placePendingLabel(hit) {
+  if (!pendingLabel || !hit?.face) return;
+  const pending = pendingLabel;
+  showStatus(`Placing ${pending.fileName}…`);
+  try {
+    const texture = await textureFromDataUrl(pending.dataUrl, pending.fileName, true);
+    const maxSize = Math.max(state.pivotReferenceSize.x, state.pivotReferenceSize.y, state.pivotReferenceSize.z, 1);
+    const width = maxSize * .34;
+    const height = width / Math.max(pending.aspect, .05);
+    const label = new THREE.Mesh(new THREE.PlaneGeometry(width, height), makeLabelMaterial(texture));
+    label.name = `Label · ${pending.fileName}`;
+    label.userData.isProductLabel = true;
+    label.userData.labelName = pending.fileName;
+    label.userData.labelDataUrl = pending.dataUrl;
+    label.userData.labelId = crypto.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+    label.userData.labelGeometry = { width, height };
+
+    const normal = hit.face.normal.clone().applyMatrix3(new THREE.Matrix3().getNormalMatrix(hit.object.matrixWorld)).normalize();
+    const xAxis = new THREE.Vector3().setFromMatrixColumn(activeCamera.matrixWorld, 0).projectOnPlane(normal);
+    if (xAxis.lengthSq() < 1e-6) xAxis.set(1, 0, 0).projectOnPlane(normal);
+    xAxis.normalize();
+    const yAxis = normal.clone().cross(xAxis).normalize();
+    const basis = new THREE.Matrix4().makeBasis(xAxis, yAxis, normal);
+
+    scene.add(label);
+    label.position.copy(hit.point).addScaledVector(normal, maxSize * .0015);
+    label.quaternion.setFromRotationMatrix(basis);
+    scene.updateMatrixWorld(true);
+    currentObject.attach(label);
+    label.userData.labelBasePosition = label.position.toArray();
+    label.userData.labelBaseQuaternion = label.quaternion.toArray();
+    label.userData.labelBaseScale = label.scale.toArray();
+    label.userData.labelParams = { scale: 1, rotation: 0, x: 0, y: 0, lift: 0 };
+    label.castShadow = false;
+    label.receiveShadow = false;
+    productLabels.push(label);
+    cancelLabelPlacement(false);
+    selectLabel(label);
+    showToast(`Placed ${pending.fileName}`);
+  } catch (error) {
+    console.error(error);
+    showToast('The label could not be placed');
+  } finally {
+    hideStatus();
+  }
+}
+
+function updateSelectedLabelTransform() {
+  if (!selectedLabel) return;
+  const data = selectedLabel.userData;
+  const params = data.labelParams;
+  const basePosition = new THREE.Vector3().fromArray(data.labelBasePosition);
+  const baseQuaternion = new THREE.Quaternion().fromArray(data.labelBaseQuaternion);
+  const baseScale = new THREE.Vector3().fromArray(data.labelBaseScale);
+  const maxSize = Math.max(state.pivotReferenceSize.x, state.pivotReferenceSize.y, state.pivotReferenceSize.z, 1);
+  const axisX = new THREE.Vector3(1, 0, 0).applyQuaternion(baseQuaternion);
+  const axisY = new THREE.Vector3(0, 1, 0).applyQuaternion(baseQuaternion);
+  const axisZ = new THREE.Vector3(0, 0, 1).applyQuaternion(baseQuaternion);
+  selectedLabel.position.copy(basePosition)
+    .addScaledVector(axisX, maxSize * params.x / 100)
+    .addScaledVector(axisY, maxSize * params.y / 100)
+    .addScaledVector(axisZ, maxSize * params.lift / 100);
+  selectedLabel.quaternion.copy(baseQuaternion);
+  selectedLabel.rotateZ(THREE.MathUtils.degToRad(params.rotation));
+  selectedLabel.scale.copy(baseScale).multiplyScalar(params.scale);
+  selectedLabel.updateMatrixWorld(true);
+  selectionHelper?.update();
+}
+
+function updateLabelControls() {
+  const controlsPanel = $('#labelControls');
+  controlsPanel.hidden = !selectedLabel;
+  if (!selectedLabel) return;
+  const params = selectedLabel.userData.labelParams;
+  $('#selectedLabelName').textContent = selectedLabel.userData.labelName;
+  setRangePair('labelScale', 'labelScaleValue', params.scale, params.scale * 100);
+  setRangePair('labelRotation', 'labelRotationValue', params.rotation);
+  setRangePair('labelPositionX', 'labelPositionXValue', params.x);
+  setRangePair('labelPositionY', 'labelPositionYValue', params.y);
+  setRangePair('labelLift', 'labelLiftValue', params.lift);
+}
+
+function renderLabelList() {
+  const list = $('#labelList');
+  if (!list) return;
+  list.replaceChildren();
+  $('#labelCount').textContent = `${productLabels.length} placed`;
+  if (!productLabels.length) {
+    const empty = document.createElement('div');
+    empty.className = 'label-list-empty';
+    empty.textContent = 'No labels placed yet';
+    list.append(empty);
+  }
+  productLabels.forEach((label) => {
+    const row = document.createElement('div');
+    row.className = `label-list-item${selectedLabel === label ? ' active' : ''}`;
+    const select = document.createElement('button');
+    select.type = 'button';
+    select.textContent = label.userData.labelName;
+    select.addEventListener('click', () => selectLabel(label));
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'label-list-delete';
+    remove.title = `Delete ${label.userData.labelName}`;
+    remove.textContent = '×';
+    remove.addEventListener('click', () => deleteLabel(label));
+    row.append(select, remove);
+    list.append(row);
+  });
+  $('#labelControls').hidden = !selectedLabel;
+}
+
+function deleteLabel(label = selectedLabel) {
+  if (!label) return;
+  productLabels = productLabels.filter((item) => item !== label);
+  if (selectedLabel === label) {
+    selectedLabel = null;
+    setSelectionHelper(null);
+  }
+  label.removeFromParent();
+  label.geometry?.dispose?.();
+  materialArray(label).forEach((material) => material.dispose?.());
+  renderLabelList();
+  updateMaterialUi();
+  showToast('Label deleted');
+}
+
+function raycastCanvas(event, includeLabels = true) {
+  const rect = canvas.getBoundingClientRect();
+  pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+  pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+  raycaster.setFromCamera(pointer, activeCamera);
+  return raycaster.intersectObject(currentObject, true).filter((hit) => hit.object.isMesh && (includeLabels || !hit.object.userData.isProductLabel));
+}
+
+function textureState(texture) {
+  if (!texture?.userData?.rendererDataUrl) return null;
+  return { dataUrl: texture.userData.rendererDataUrl, fileName: texture.userData.rendererFileName || texture.name || 'Texture' };
+}
+
+function serializeMaterial(material) {
+  return {
+    color: `#${material.color?.getHexString?.() || 'ffffff'}`,
+    roughness: Number(material.roughness ?? .5),
+    metalness: Number(material.metalness ?? 0),
+    opacity: Number(material.opacity ?? 1),
+    transparent: Boolean(material.transparent),
+    map: textureState(material.map),
+    normalMap: textureState(material.normalMap),
+  };
+}
+
+function serializeLabel(label) {
+  return {
+    id: label.userData.labelId,
+    name: label.userData.labelName,
+    dataUrl: label.userData.labelDataUrl,
+    geometry: label.userData.labelGeometry,
+    basePosition: label.userData.labelBasePosition,
+    baseQuaternion: label.userData.labelBaseQuaternion,
+    baseScale: label.userData.labelBaseScale,
+    params: label.userData.labelParams,
+  };
+}
+
+function saveAppearanceSetup() {
+  const materials = [];
+  meshPathIndex.forEach((mesh, path) => {
+    if (mesh.userData.rendererEdited) materials.push({ path, materials: materialArray(mesh).map(serializeMaterial) });
+  });
+  const setup = {
+    format: 'renderererer-appearance-setup',
+    version: 1,
+    model: state.objectName,
+    createdAt: new Date().toISOString(),
+    materials,
+    labels: productLabels.map(serializeLabel),
+  };
+  const blob = new Blob([JSON.stringify(setup, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  const cleanName = state.objectName.replace(/[^a-z0-9-_]+/gi, '-').replace(/^-|-$/g, '').toLowerCase() || 'product';
+  anchor.href = url;
+  anchor.download = `${cleanName}.renderer.json`;
+  anchor.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+  showToast(`Saved ${materials.length} material changes and ${productLabels.length} labels`);
+}
+
+async function applySerializedMaterial(mesh, states) {
+  const materials = ensureEditableMaterials(mesh);
+  for (let index = 0; index < materials.length; index += 1) {
+    const material = materials[index];
+    const saved = states[Math.min(index, states.length - 1)];
+    if (!saved) continue;
+    material.color?.set(saved.color || '#ffffff');
+    material.roughness = Number(saved.roughness ?? .5);
+    material.metalness = Number(saved.metalness ?? 0);
+    material.opacity = Number(saved.opacity ?? 1);
+    material.transparent = Boolean(saved.transparent);
+    if (saved.map?.dataUrl) material.map = await textureFromDataUrl(saved.map.dataUrl, saved.map.fileName, true);
+    if (saved.normalMap?.dataUrl) material.normalMap = await textureFromDataUrl(saved.normalMap.dataUrl, saved.normalMap.fileName, false);
+    material.needsUpdate = true;
+  }
+}
+
+async function restoreSerializedLabel(saved) {
+  if (!saved?.dataUrl || !saved?.geometry) return;
+  const texture = await textureFromDataUrl(saved.dataUrl, saved.name, true);
+  const label = new THREE.Mesh(new THREE.PlaneGeometry(saved.geometry.width, saved.geometry.height), makeLabelMaterial(texture));
+  label.name = `Label · ${saved.name}`;
+  label.userData.isProductLabel = true;
+  label.userData.labelId = saved.id || crypto.randomUUID?.() || String(Date.now());
+  label.userData.labelName = saved.name || 'Label';
+  label.userData.labelDataUrl = saved.dataUrl;
+  label.userData.labelGeometry = saved.geometry;
+  label.userData.labelBasePosition = saved.basePosition;
+  label.userData.labelBaseQuaternion = saved.baseQuaternion;
+  label.userData.labelBaseScale = saved.baseScale;
+  label.userData.labelParams = { scale: 1, rotation: 0, x: 0, y: 0, lift: 0, ...(saved.params || {}) };
+  label.position.fromArray(saved.basePosition);
+  label.quaternion.fromArray(saved.baseQuaternion);
+  label.scale.fromArray(saved.baseScale);
+  currentObject.add(label);
+  productLabels.push(label);
+  selectedLabel = label;
+  updateSelectedLabelTransform();
+}
+
+async function loadAppearanceSetup(file) {
+  showStatus(`Opening ${file.name}…`);
+  try {
+    const setup = JSON.parse(await file.text());
+    if (setup.format !== 'renderererer-appearance-setup') throw new Error('Not a Renderererer setup');
+    meshPathIndex.forEach((mesh) => { if (mesh.userData.rendererEdited) resetMeshMaterial(mesh); });
+    [...productLabels].forEach((label) => deleteLabel(label));
+    let restoredMaterials = 0;
+    for (const saved of setup.materials || []) {
+      const mesh = meshPathIndex.get(saved.path);
+      if (!mesh) continue;
+      await applySerializedMaterial(mesh, saved.materials || []);
+      restoredMaterials += 1;
+    }
+    selectedLabel = null;
+    for (const label of setup.labels || []) await restoreSerializedLabel(label);
+    if (productLabels.length) selectLabel(productLabels[productLabels.length - 1]);
+    else clearSelection();
+    renderLabelList();
+    updateMaterialUi();
+    showToast(`Loaded ${restoredMaterials} materials and ${productLabels.length} labels`);
+  } catch (error) {
+    console.error(error);
+    showToast('That setup file could not be applied to this model');
+  } finally {
+    hideStatus();
+    $('#appearanceSetupInput').value = '';
+  }
+}
 
 $('#environmentPreset').addEventListener('change', (event) => applyLightingPreset(event.target.value));
 bindRangePair({
@@ -913,6 +1544,70 @@ $('#resetAngleBaseline').addEventListener('click', () => resetAngleBaseline(true
 $('#saveCameraPreset').addEventListener('click', saveCurrentCamera);
 $('#presetName').addEventListener('keydown', (event) => { if (event.key === 'Enter') saveCurrentCamera(); });
 controls.addEventListener('start', () => $$('.angle-grid button').forEach((button) => button.classList.remove('active')));
+
+$$('[data-side-tab]').forEach((button) => button.addEventListener('click', () => switchSidebarTab(button.dataset.sideTab)));
+$$('[data-material-preset]').forEach((button) => button.addEventListener('click', () => applyMaterialPreset(button.dataset.materialPreset)));
+
+$('#materialColor').addEventListener('input', (event) => {
+  $('#materialHex').value = event.target.value.toUpperCase();
+  applyMaterialValue('color', event.target.value);
+});
+const commitMaterialHex = () => {
+  const value = $('#materialHex').value.trim();
+  if (!/^#[0-9a-f]{6}$/i.test(value)) return updateMaterialUi();
+  $('#materialColor').value = value;
+  applyMaterialValue('color', value);
+};
+$('#materialHex').addEventListener('change', commitMaterialHex);
+$('#materialHex').addEventListener('keydown', (event) => { if (event.key === 'Enter') { commitMaterialHex(); event.target.blur(); } });
+bindRangePair({ rangeId: 'materialRoughness', numberId: 'materialRoughnessValue', rangeToNumber: (value) => value * 100, numberToRange: (value) => value / 100, onChange: (value) => applyMaterialValue('roughness', value) });
+bindRangePair({ rangeId: 'materialMetalness', numberId: 'materialMetalnessValue', rangeToNumber: (value) => value * 100, numberToRange: (value) => value / 100, onChange: (value) => applyMaterialValue('metalness', value) });
+
+$('#baseTextureButton').addEventListener('click', () => $('#baseTextureInput').click());
+$('#normalTextureButton').addEventListener('click', () => $('#normalTextureInput').click());
+$('#baseTextureInput').addEventListener('change', (event) => { const [file] = event.target.files; if (file) applyTextureFile(file, 'map'); event.target.value = ''; });
+$('#normalTextureInput').addEventListener('change', (event) => { const [file] = event.target.files; if (file) applyTextureFile(file, 'normalMap'); event.target.value = ''; });
+$('#clearMaterialTextures').addEventListener('click', clearSelectedTextures);
+
+$('#addLabelButton').addEventListener('click', () => $('#labelImageInput').click());
+$('#labelImageInput').addEventListener('change', (event) => { const [file] = event.target.files; if (file) beginLabelPlacement(file); event.target.value = ''; });
+$('#deleteSelectedLabel').addEventListener('click', () => deleteLabel());
+const setLabelParam = (property, value) => {
+  if (!selectedLabel) return;
+  selectedLabel.userData.labelParams[property] = value;
+  updateSelectedLabelTransform();
+};
+bindRangePair({ rangeId: 'labelScale', numberId: 'labelScaleValue', rangeToNumber: (value) => value * 100, numberToRange: (value) => value / 100, onChange: (value) => setLabelParam('scale', value) });
+bindRangePair({ rangeId: 'labelRotation', numberId: 'labelRotationValue', onChange: (value) => setLabelParam('rotation', value) });
+bindRangePair({ rangeId: 'labelPositionX', numberId: 'labelPositionXValue', onChange: (value) => setLabelParam('x', value) });
+bindRangePair({ rangeId: 'labelPositionY', numberId: 'labelPositionYValue', onChange: (value) => setLabelParam('y', value) });
+bindRangePair({ rangeId: 'labelLift', numberId: 'labelLiftValue', onChange: (value) => setLabelParam('lift', value) });
+
+$('#saveAppearanceSetup').addEventListener('click', saveAppearanceSetup);
+$('#loadAppearanceSetup').addEventListener('click', () => $('#appearanceSetupInput').click());
+$('#appearanceSetupInput').addEventListener('change', (event) => { const [file] = event.target.files; if (file) loadAppearanceSetup(file); });
+
+canvas.addEventListener('pointerdown', (event) => {
+  if (event.button !== 0) return;
+  pointerDown = { x: event.clientX, y: event.clientY };
+});
+canvas.addEventListener('pointerup', (event) => {
+  if (!pointerDown || Math.hypot(event.clientX - pointerDown.x, event.clientY - pointerDown.y) > 5) { pointerDown = null; return; }
+  pointerDown = null;
+  const hits = raycastCanvas(event, !pendingLabel);
+  if (pendingLabel) {
+    const surfaceHit = hits.find((hit) => !hit.object.userData.isProductLabel);
+    if (surfaceHit) placePendingLabel(surfaceHit);
+    else showToast('Click directly on a model surface');
+    return;
+  }
+  const hit = hits[0];
+  if (!hit) return;
+  if (hit.object.userData.isProductLabel) selectLabel(hit.object);
+  else selectMesh(hit.object);
+});
+window.addEventListener('keydown', (event) => { if (event.key === 'Escape' && pendingLabel) cancelLabelPlacement(true); });
+
 $('#frameModel').addEventListener('click', () => {
   fitCameraToObject();
   $$('.angle-grid button').forEach((button) => button.classList.remove('active'));
@@ -1003,7 +1698,9 @@ async function exportPng() {
   const originalAspect = perspectiveCamera.aspect;
   const transparent = $('#transparentExport').checked;
   const previousAutoRotate = controls.autoRotate;
+  const previousSelectionVisible = selectionHelper?.visible;
   controls.autoRotate = false;
+  if (selectionHelper) selectionHelper.visible = false;
   try {
     renderer.setPixelRatio(1);
     renderer.setSize(width, height, false);
@@ -1031,6 +1728,7 @@ async function exportPng() {
     perspectiveCamera.updateProjectionMatrix();
     updateOrthoAspect(originalAspect);
     controls.autoRotate = previousAutoRotate;
+    if (selectionHelper) selectionHelper.visible = previousSelectionVisible;
     hideStatus();
   }
 }
@@ -1106,8 +1804,10 @@ async function exportAllAngles() {
   const originalAutoRotate = controls.autoRotate;
   const originalAngle = document.querySelector('.angle-grid button.active')?.dataset.angle || null;
   const transparent = $('#transparentExport').checked;
+  const previousSelectionVisible = selectionHelper?.visible;
   const cleanName = state.objectName.replace(/[^a-z0-9-_]+/gi, '-').replace(/^-|-$/g, '').toLowerCase() || 'product';
   controls.autoRotate = false;
+  if (selectionHelper) selectionHelper.visible = false;
 
   try {
     renderer.setPixelRatio(1);
@@ -1153,6 +1853,7 @@ async function exportAllAngles() {
     controls.target.fromArray(originalTarget);
     controls.object = activeCamera;
     controls.autoRotate = originalAutoRotate;
+    if (selectionHelper) selectionHelper.visible = previousSelectionVisible;
     controls.update();
     $$('.angle-grid button').forEach((button) => button.classList.toggle('active', button.dataset.angle === originalAngle));
     batchButton.disabled = false;
@@ -1162,8 +1863,15 @@ async function exportAllAngles() {
 }
 
 function nextFrame() { return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))); }
-function showStatus(message) { $('#renderStatusText').textContent = message; $('#renderStatus').classList.add('show'); }
-function hideStatus() { $('#renderStatus').classList.remove('show'); }
+function showStatus(message) {
+  $('#renderStatusText').textContent = message;
+  $('#renderStatus').hidden = false;
+  $('#renderStatus').classList.add('show');
+}
+function hideStatus() {
+  $('#renderStatus').classList.remove('show');
+  $('#renderStatus').hidden = true;
+}
 let toastTimer;
 function showToast(message) {
   const toast = $('#toast'); toast.textContent = message; toast.classList.add('show');

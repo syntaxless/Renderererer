@@ -239,6 +239,8 @@
           </div>
         </div>
 
+        <div class="placement-hint" id="placementHint" role="status" hidden>Click a surface to place the label · Esc to cancel</div>
+
         <div class="view-cube" aria-hidden="true">
           <div class="cube-face">FRONT</div>
         </div>
@@ -249,88 +251,114 @@
           <span><i class="scroll-icon"></i> Zoom</span>
         </div>
 
-        <div class="render-status" id="renderStatus" role="status" aria-live="polite">
+        <div class="render-status" id="renderStatus" role="status" aria-live="polite" hidden>
           <span class="spinner"></span>
           <span id="renderStatusText">Preparing model…</span>
         </div>
       </section>
 
-      <aside class="panel right-panel" aria-label="Export controls">
-        <div class="panel-scroll">
-          <section class="control-section export-section">
-            <div class="section-heading"><span>Output</span><span class="format-badge">PNG</span></div>
-
-            <label class="field-label" for="sizePreset">Size preset</label>
-            <div class="select-wrap">
-              <select id="sizePreset">
-                <option value="web">Web · 2048 px</option>
-                <option value="print" selected>Print · 4096 px</option>
-                <option value="social">Social · 2400 × 3000</option>
-                <option value="custom">Custom</option>
-              </select>
-            </div>
-
-            <div class="dimensions">
-              <label>Width <input id="exportWidth" type="number" min="256" max="8192" step="1" value="4096" /></label>
-              <button class="link-button active" id="ratioLock" type="button" title="Lock aspect ratio" aria-pressed="true">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 8H7a4 4 0 0 0 0 8h2m6-8h2a4 4 0 0 1 0 8h-2m-7-4h8"/></svg>
-              </button>
-              <label>Height <input id="exportHeight" type="number" min="256" max="8192" step="1" value="4096" /></label>
-            </div>
-
-            <div class="export-summary">
-              <span id="megapixels">16.8 megapixels</span>
-              <span id="aspectRatio">1:1</span>
-            </div>
-
-            <label class="toggle-row prominent-toggle">
-              <div>
-                <span>Transparent background</span>
-                <small>Export with alpha channel</small>
-              </div>
-              <input id="transparentExport" type="checkbox" checked />
-              <span class="toggle-ui"></span>
-            </label>
-          </section>
-
-          <section class="control-section">
-            <div class="section-heading"><span>Quality</span></div>
-            <label class="toggle-row">
-              <span>Antialiasing</span>
-              <input id="antialiasing" type="checkbox" checked />
-              <span class="toggle-ui"></span>
-            </label>
-            <label class="toggle-row">
-              <span>High-quality shadows</span>
-              <input id="hqShadows" type="checkbox" checked />
-              <span class="toggle-ui"></span>
-            </label>
-            <div class="control-row">
-              <div class="range-heading">
-                <label for="padding">Object padding</label>
-                <span class="range-number has-unit"><input id="paddingValue" type="number" min="2" max="30" step="1" value="12" aria-label="Object padding percentage" /><span>%</span></span>
-              </div>
-              <input id="padding" type="range" min="2" max="30" step="1" value="12" />
-            </div>
-          </section>
+      <aside class="panel right-panel" aria-label="Appearance and export controls">
+        <div class="panel-tabs" role="tablist" aria-label="Right panel">
+          <button class="active" type="button" role="tab" aria-selected="true" data-side-tab="appearance">Appearance</button>
+          <button type="button" role="tab" aria-selected="false" data-side-tab="output">Output</button>
         </div>
 
-        <div class="export-footer">
-          <button class="button primary export-large" id="exportLarge" type="button">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v12m0 0l-4.5-4.5M12 16l4.5-4.5M5 18v1a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-1"/></svg>
-            <span>Render &amp; download<small id="exportDimensions">4096 × 4096 PNG</small></span>
-          </button>
-          <button class="button batch-export" id="batchExport" type="button">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M7 4v6M17 4v6M5 13h4v4H5zM10 13h4v4h-4zM15 13h4v4h-4zM12 19v2m0 0-2-2m2 2 2-2"/></svg>
-            <span>Download all 9 angles<small>ZIP · current output settings</small></span>
-          </button>
-          <p>Single: 8192 px max · Batch: 4096 px max</p>
+        <div class="side-view active" id="appearanceView" data-side-view="appearance">
+          <div class="panel-scroll">
+            <section class="control-section appearance-selection-section">
+              <div class="section-heading"><span>Selected part</span><span class="selection-status" id="selectionStatus">None</span></div>
+              <div class="selected-part-card">
+                <div class="selection-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Zm0 0v9m8-4.5-8 4.5m-8-4.5 8 4.5"/></svg></div>
+                <div><strong id="selectedPartName">Click a part in the model</strong><span id="selectedPartMeta">Orbit normally; click without dragging to select.</span></div>
+              </div>
+              <label class="toggle-row compact-toggle"><span>Apply to matching material</span><input id="applyMatchingMaterial" type="checkbox" /><span class="toggle-ui"></span></label>
+            </section>
+
+            <section class="control-section">
+              <div class="section-heading"><span>Material library</span><span class="section-hint">One click</span></div>
+              <div class="material-grid" role="group" aria-label="Material presets">
+                <button type="button" data-material-preset="matte-plastic"><i class="material-sphere matte-black"></i><span>Matte plastic</span></button>
+                <button type="button" data-material-preset="satin-plastic"><i class="material-sphere satin-black"></i><span>Satin plastic</span></button>
+                <button type="button" data-material-preset="rubber"><i class="material-sphere rubber"></i><span>Rubber</span></button>
+                <button type="button" data-material-preset="nickel"><i class="material-sphere nickel"></i><span>Nickel</span></button>
+                <button type="button" data-material-preset="aluminum"><i class="material-sphere aluminum"></i><span>Aluminum</span></button>
+                <button type="button" data-material-preset="brass"><i class="material-sphere brass"></i><span>Brass</span></button>
+                <button type="button" data-material-preset="eco-green"><i class="material-sphere eco-green"></i><span>Eco green</span></button>
+                <button type="button" data-material-preset="original"><i class="material-sphere original"></i><span>Original</span></button>
+              </div>
+
+              <div class="color-control"><label for="materialColor">Base color</label><div class="color-input-wrap"><input id="materialColor" type="color" value="#252525" disabled /><input id="materialHex" type="text" value="#252525" maxlength="7" spellcheck="false" aria-label="Material hex color" disabled /></div></div>
+              <div class="control-row compact-control-row"><div class="range-heading"><label for="materialRoughness">Roughness</label><span class="range-number"><input id="materialRoughnessValue" type="number" min="0" max="100" step="1" value="50" aria-label="Material roughness percentage" disabled /></span></div><input id="materialRoughness" type="range" min="0" max="1" step="0.01" value="0.5" disabled /></div>
+              <div class="control-row compact-control-row"><div class="range-heading"><label for="materialMetalness">Metalness</label><span class="range-number"><input id="materialMetalnessValue" type="number" min="0" max="100" step="1" value="0" aria-label="Material metalness percentage" disabled /></span></div><input id="materialMetalness" type="range" min="0" max="1" step="0.01" value="0" disabled /></div>
+            </section>
+
+            <section class="control-section">
+              <div class="section-heading"><span>Surface textures</span><span class="section-hint">Uses model UVs</span></div>
+              <div class="asset-buttons">
+                <button class="asset-button" id="baseTextureButton" type="button" disabled><span>Color texture</span><small id="baseTextureStatus">None</small></button>
+                <button class="asset-button" id="normalTextureButton" type="button" disabled><span>Normal texture</span><small id="normalTextureStatus">None</small></button>
+              </div>
+              <button class="text-button full-width-text-button" id="clearMaterialTextures" type="button" disabled>Clear selected textures</button>
+              <input id="baseTextureInput" type="file" accept="image/png,image/jpeg,image/webp" hidden />
+              <input id="normalTextureInput" type="file" accept="image/png,image/jpeg,image/webp" hidden />
+            </section>
+
+            <section class="control-section label-section">
+              <div class="section-heading"><span>Labels</span><span class="preset-count" id="labelCount">0 placed</span></div>
+              <button class="button label-upload-button" id="addLabelButton" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M5 14v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/></svg>Upload Illustrator label</button>
+              <input id="labelImageInput" type="file" accept="image/png,image/svg+xml,image/jpeg,image/webp" hidden />
+              <p class="label-help">Export from Illustrator as a transparent PNG or SVG. After choosing it, click the model surface where it belongs.</p>
+              <div class="label-list" id="labelList"></div>
+
+              <div class="label-controls" id="labelControls" hidden>
+                <div class="label-control-heading"><strong id="selectedLabelName">Label</strong><button class="icon-button label-delete" id="deleteSelectedLabel" type="button" title="Delete label" aria-label="Delete selected label"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 8l8 8M16 8l-8 8"/></svg></button></div>
+                <div class="control-row compact-control-row"><div class="range-heading"><label for="labelScale">Size</label><span class="range-number has-unit"><input id="labelScaleValue" type="number" min="10" max="300" step="1" value="100" /><span>%</span></span></div><input id="labelScale" type="range" min="0.1" max="3" step="0.01" value="1" /></div>
+                <div class="control-row compact-control-row"><div class="range-heading"><label for="labelRotation">Rotate</label><span class="range-number has-unit"><input id="labelRotationValue" type="number" min="-180" max="180" step="1" value="0" /><span>°</span></span></div><input id="labelRotation" type="range" min="-180" max="180" step="1" value="0" /></div>
+                <div class="control-row compact-control-row"><div class="range-heading"><label for="labelPositionX">Position X</label><span class="range-number has-unit"><input id="labelPositionXValue" type="number" min="-100" max="100" step="1" value="0" /><span>%</span></span></div><input id="labelPositionX" type="range" min="-100" max="100" step="1" value="0" /></div>
+                <div class="control-row compact-control-row"><div class="range-heading"><label for="labelPositionY">Position Y</label><span class="range-number has-unit"><input id="labelPositionYValue" type="number" min="-100" max="100" step="1" value="0" /><span>%</span></span></div><input id="labelPositionY" type="range" min="-100" max="100" step="1" value="0" /></div>
+                <div class="control-row compact-control-row"><div class="range-heading"><label for="labelLift">Surface offset</label><span class="range-number has-unit"><input id="labelLiftValue" type="number" min="0" max="2" step="0.05" value="0" /><span>%</span></span></div><input id="labelLift" type="range" min="0" max="2" step="0.01" value="0" /></div>
+              </div>
+            </section>
+          </div>
+
+          <div class="appearance-footer">
+            <button class="button secondary" id="loadAppearanceSetup" type="button">Open setup</button>
+            <button class="button primary" id="saveAppearanceSetup" type="button">Save setup</button>
+            <input id="appearanceSetupInput" type="file" accept=".json,.renderer.json,application/json" hidden />
+            <p>Portable setup keeps materials and labels together.</p>
+          </div>
+        </div>
+
+        <div class="side-view" id="outputView" data-side-view="output" hidden>
+          <div class="panel-scroll">
+            <section class="control-section export-section">
+              <div class="section-heading"><span>Output</span><span class="format-badge">PNG</span></div>
+              <label class="field-label" for="sizePreset">Size preset</label>
+              <div class="select-wrap"><select id="sizePreset"><option value="web">Web · 2048 px</option><option value="print" selected>Print · 4096 px</option><option value="social">Social · 2400 × 3000</option><option value="custom">Custom</option></select></div>
+              <div class="dimensions"><label>Width <input id="exportWidth" type="number" min="256" max="8192" step="1" value="4096" /></label><button class="link-button active" id="ratioLock" type="button" title="Lock aspect ratio" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 8H7a4 4 0 0 0 0 8h2m6-8h2a4 4 0 0 1 0 8h-2m-7-4h8"/></svg></button><label>Height <input id="exportHeight" type="number" min="256" max="8192" step="1" value="4096" /></label></div>
+              <div class="export-summary"><span id="megapixels">16.8 megapixels</span><span id="aspectRatio">1:1</span></div>
+              <label class="toggle-row prominent-toggle"><div><span>Transparent background</span><small>Export with alpha channel</small></div><input id="transparentExport" type="checkbox" checked /><span class="toggle-ui"></span></label>
+            </section>
+
+            <section class="control-section">
+              <div class="section-heading"><span>Quality</span></div>
+              <label class="toggle-row"><span>Antialiasing</span><input id="antialiasing" type="checkbox" checked /><span class="toggle-ui"></span></label>
+              <label class="toggle-row"><span>High-quality shadows</span><input id="hqShadows" type="checkbox" checked /><span class="toggle-ui"></span></label>
+              <div class="control-row"><div class="range-heading"><label for="padding">Object padding</label><span class="range-number has-unit"><input id="paddingValue" type="number" min="2" max="30" step="1" value="12" aria-label="Object padding percentage" /><span>%</span></span></div><input id="padding" type="range" min="2" max="30" step="1" value="12" /></div>
+            </section>
+          </div>
+
+          <div class="export-footer">
+            <button class="button primary export-large" id="exportLarge" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v12m0 0l-4.5-4.5M12 16l4.5-4.5M5 18v1a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-1"/></svg><span>Render &amp; download<small id="exportDimensions">4096 × 4096 PNG</small></span></button>
+            <button class="button batch-export" id="batchExport" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M7 4v6M17 4v6M5 13h4v4H5zM10 13h4v4h-4zM15 13h4v4h-4zM12 19v2m0 0-2-2m2 2 2-2"/></svg><span>Download all 9 angles<small>ZIP · current output settings</small></span></button>
+            <p>Single: 8192 px max · Batch: 4096 px max</p>
+          </div>
         </div>
       </aside>
     </main>
   </div>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
-  <script type="module" src="./app.js?v=20261208-1"></script>
+  <script type="module" src="./app.js?v=20261209-2"></script>
 </body>
 </html>
