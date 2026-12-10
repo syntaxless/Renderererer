@@ -6,7 +6,7 @@
   <meta name="description" content="Renderererer — a focused 3D product photography studio for high-resolution transparent renders." />
   <title>Renderererer</title>
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
-  <link rel="stylesheet" href="./styles.css?v=20261210-1" />
+  <link rel="stylesheet" href="./styles.css?v=20261210-2" />
   <script type="importmap">
     {
       "imports": {
@@ -179,6 +179,8 @@
               </div>
               <input id="rotateY" type="range" min="-180" max="180" step="1" value="0" />
             </div>
+            <button class="button secondary object-front-button" id="setObjectFront" type="button">Set current orientation as front</button>
+            <p class="orientation-note">Use Rotate X/Y only to correct how an imported model is facing. After setting the front, use the camera, mouse, or angle presets for product shots.</p>
             <div class="control-row">
               <div class="range-heading">
                 <label for="modelScale">Scale</label>
@@ -186,32 +188,35 @@
               </div>
               <input id="modelScale" type="range" min="0.25" max="2" step="0.01" value="1" />
             </div>
-            <div class="centerline-heading">
-              <span>Manual centerline</span>
-              <button class="text-button" id="resetCenterline" type="button">Reset</button>
-            </div>
-            <p class="centerline-note">Sets the pivot used by Turntable and Rotate. Values are a percentage of model size.</p>
-            <div class="control-row compact-control-row">
+            <details class="object-advanced">
+              <summary>Advanced pivot correction</summary>
+              <div class="centerline-heading">
+                <span>Manual pivot offset</span>
+                <button class="text-button" id="resetCenterline" type="button">Use automatic center</button>
+              </div>
+              <p class="centerline-note">Renderererer now centers the pivot automatically on all three axes. Adjust these only when hidden or offset source geometry throws it off.</p>
+              <div class="control-row compact-control-row">
               <div class="range-heading">
                 <label for="centerlineX">Centerline X</label>
-                <span class="range-number has-unit"><input id="centerlineXValue" type="number" min="-100" max="100" step="1" value="0" aria-label="Centerline X offset percentage" /><span>%</span></span>
+                <span class="range-number has-unit"><input id="centerlineXValue" type="number" min="-100" max="100" step="0.1" value="0" aria-label="Centerline X offset percentage" /><span>%</span></span>
               </div>
-              <input id="centerlineX" type="range" min="-100" max="100" step="1" value="0" />
+              <input id="centerlineX" type="range" min="-25" max="25" step="0.1" value="0" />
             </div>
             <div class="control-row compact-control-row">
               <div class="range-heading">
                 <label for="centerlineY">Centerline Y</label>
-                <span class="range-number has-unit"><input id="centerlineYValue" type="number" min="-100" max="100" step="1" value="0" aria-label="Centerline Y offset percentage" /><span>%</span></span>
+                <span class="range-number has-unit"><input id="centerlineYValue" type="number" min="-100" max="100" step="0.1" value="0" aria-label="Centerline Y offset percentage" /><span>%</span></span>
               </div>
-              <input id="centerlineY" type="range" min="-100" max="100" step="1" value="0" />
+              <input id="centerlineY" type="range" min="-25" max="25" step="0.1" value="0" />
             </div>
             <div class="control-row compact-control-row">
               <div class="range-heading">
                 <label for="centerlineZ">Centerline Z</label>
-                <span class="range-number has-unit"><input id="centerlineZValue" type="number" min="-100" max="100" step="1" value="0" aria-label="Centerline Z offset percentage" /><span>%</span></span>
+                <span class="range-number has-unit"><input id="centerlineZValue" type="number" min="-100" max="100" step="0.1" value="0" aria-label="Centerline Z offset percentage" /><span>%</span></span>
               </div>
-              <input id="centerlineZ" type="range" min="-100" max="100" step="1" value="0" />
+              <input id="centerlineZ" type="range" min="-25" max="25" step="0.1" value="0" />
             </div>
+            </details>
             <label class="toggle-row">
               <span>Auto-rotate</span>
               <input id="autoRotate" type="checkbox" />
@@ -321,6 +326,7 @@
               <div class="control-row compact-control-row"><div class="range-heading"><label for="materialTextureScale">Texture scale</label><span class="range-number"><input id="materialTextureScaleValue" type="number" min=".1" max="50" step=".1" value="1" disabled /></span></div><input id="materialTextureScale" type="range" min=".1" max="50" step=".1" value="1" disabled /></div>
               <div class="control-row compact-control-row"><div class="range-heading"><label for="materialTextureRotation">Texture rotation</label><span class="range-number"><input id="materialTextureRotationValue" type="number" min="-180" max="180" step="1" value="0" disabled /></span></div><input id="materialTextureRotation" type="range" min="-180" max="180" step="1" value="0" disabled /></div>
               <button class="text-button full-width-text-button" id="clearMaterialTextures" type="button" disabled>Clear selected textures</button>
+              <p class="texture-help">Select a UV-mapped part, then load PNG, JPG, or WebP maps. Color maps use normal color; normal, roughness, metalness, and ambient-occlusion maps should be non-color data.</p>
               <input id="baseTextureInput" type="file" accept="image/png,image/jpeg,image/webp" hidden />
               <input id="normalTextureInput" type="file" accept="image/png,image/jpeg,image/webp" hidden />
               <input id="roughnessTextureInput" type="file" accept="image/png,image/jpeg,image/webp" hidden />
@@ -330,7 +336,7 @@
 
             <section class="control-section label-section">
               <div class="section-heading"><span>Labels</span><span class="preset-count" id="labelCount">0 placed</span></div>
-              <button class="button label-upload-button" id="addLabelButton" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M5 14v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/></svg>Upload Illustrator label</button>
+              <button class="button label-upload-button" id="addLabelButton" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M5 14v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/></svg>Apply label</button>
               <input id="labelImageInput" type="file" accept="image/png,image/svg+xml,image/jpeg,image/webp" hidden />
               <p class="label-help">Export from Illustrator as a transparent PNG or SVG. After choosing it, click the model surface where it belongs.</p>
               <div class="label-list" id="labelList"></div>
@@ -340,8 +346,8 @@
                 <div class="label-flip-actions"><button class="button secondary" id="labelFlipX" type="button" aria-pressed="false">Flip horizontal</button><button class="button secondary" id="labelFlipY" type="button" aria-pressed="false">Flip vertical</button></div>
                 <div class="control-row compact-control-row"><div class="range-heading"><label for="labelScale">Size</label><span class="range-number has-unit"><input id="labelScaleValue" type="number" min="10" max="300" step="1" value="100" /><span>%</span></span></div><input id="labelScale" type="range" min="0.1" max="3" step="0.01" value="1" /></div>
                 <div class="control-row compact-control-row"><div class="range-heading"><label for="labelRotation">Rotate</label><span class="range-number has-unit"><input id="labelRotationValue" type="number" min="-180" max="180" step="1" value="0" /><span>°</span></span></div><input id="labelRotation" type="range" min="-180" max="180" step="1" value="0" /></div>
-                <div class="control-row compact-control-row"><div class="range-heading"><label for="labelPositionX">Position X</label><span class="range-number has-unit"><input id="labelPositionXValue" type="number" min="-100" max="100" step="1" value="0" /><span>%</span></span></div><input id="labelPositionX" type="range" min="-100" max="100" step="1" value="0" /></div>
-                <div class="control-row compact-control-row"><div class="range-heading"><label for="labelPositionY">Position Y</label><span class="range-number has-unit"><input id="labelPositionYValue" type="number" min="-100" max="100" step="1" value="0" /><span>%</span></span></div><input id="labelPositionY" type="range" min="-100" max="100" step="1" value="0" /></div>
+                <div class="control-row compact-control-row"><div class="range-heading"><label for="labelPositionX">Position X</label><span class="range-number has-unit"><input id="labelPositionXValue" type="number" min="-10" max="10" step="0.01" value="0" /><span>%</span></span></div><input id="labelPositionX" type="range" min="-10" max="10" step="0.01" value="0" /></div>
+                <div class="control-row compact-control-row"><div class="range-heading"><label for="labelPositionY">Position Y</label><span class="range-number has-unit"><input id="labelPositionYValue" type="number" min="-10" max="10" step="0.01" value="0" /><span>%</span></span></div><input id="labelPositionY" type="range" min="-10" max="10" step="0.01" value="0" /></div>
                 <div class="control-row compact-control-row"><div class="range-heading"><label for="labelLift">Surface offset</label><span class="range-number has-unit"><input id="labelLiftValue" type="number" min="0" max="2" step="0.05" value="0" /><span>%</span></span></div><input id="labelLift" type="range" min="0" max="2" step="0.01" value="0" /></div>
               </div>
             </section>
@@ -385,6 +391,6 @@
   </div>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
-  <script type="module" src="./app.js?v=20261210-1"></script>
+  <script type="module" src="./app.js?v=20261210-2"></script>
 </body>
 </html>
