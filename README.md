@@ -17,10 +17,12 @@ This repository deploys automatically to GitHub Pages from the `main` branch.
 
 ## Product-shot workflow
 
-- Select individual model parts and apply lightweight material presets
-- Adjust color, roughness, and metalness
-- Add color and normal textures to UV-mapped parts
-- Place transparent PNG or SVG labels exported from Illustrator
+- Select individual model parts and apply an electronics-focused material library
+- Auto-assign common plastics, rubber, metals, coatings, labels, and clear parts from part names
+- Tune color, roughness, metalness, clearcoat, transmission, IOR, opacity, reflections, and procedural surface detail
+- Save, update, delete, import, and export reusable custom material presets
+- Add color, normal, roughness, metalness, and ambient-occlusion textures to UV-mapped parts
+- Place transparent PNG or SVG labels exported from Illustrator, with horizontal and vertical flip controls
 - Save reusable appearance and camera setups
 - Export high-resolution transparent PNGs or all nine preset angles as a ZIP
 
