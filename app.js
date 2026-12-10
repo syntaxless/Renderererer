@@ -10,6 +10,7 @@ import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { USDZLoader } from 'three/addons/loaders/USDZLoader.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { FACTORY_MATERIALS, MATERIAL_CATEGORIES, MATERIAL_RULES } from './material-library.js';
 
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
@@ -36,15 +37,11 @@ const state = {
 const CAMERA_PRESET_KEY = 'product-shot-studio.camera-presets.v1';
 let cameraPresets = readCameraPresets();
 
-const materialPresets = {
-  'matte-plastic': { color: '#151817', roughness: .78, metalness: .01 },
-  'satin-plastic': { color: '#202423', roughness: .42, metalness: .02 },
-  rubber: { color: '#090b0a', roughness: .92, metalness: 0 },
-  nickel: { color: '#c5c9c7', roughness: .27, metalness: .96 },
-  aluminum: { color: '#b8c0c3', roughness: .36, metalness: .9 },
-  brass: { color: '#b7862e', roughness: .26, metalness: 1 },
-  'eco-green': { color: '#7dc244', roughness: .34, metalness: 0 },
-};
+const MATERIAL_LIBRARY_DB = 'renderererer-material-library-v1';
+const MATERIAL_LIBRARY_STORE = 'library';
+const MATERIAL_LIBRARY_RECORD = 'presets';
+let materialLibrary = structuredClone(FACTORY_MATERIALS);
+let activeMaterialPresetId = null;
 const raycaster = new THREE.Raycaster();
 const pointer = new THREE.Vector2();
 const originalMaterials = new Map();
@@ -982,22 +979,144 @@ function selectedTargets() {
   return targets;
 }
 
+function openMaterialLibraryDb() {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(MATERIAL_LIBRARY_DB, 1);
+    request.onupgradeneeded = () => request.result.createObjectStore(MATERIAL_LIBRARY_STORE);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+async function readMaterialLibrary() {
+  try {
+    const db = await openMaterialLibraryDb();
+    const result = await new Promise((resolve, reject) => {
+      const request = db.transaction(MATERIAL_LIBRARY_STORE).objectStore(MATERIAL_LIBRARY_STORE).get(MATERIAL_LIBRARY_RECORD);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    db.close();
+    return Array.isArray(result) && result.length ? result : null;
+  } catch (error) {
+    console.warn('Material library storage unavailable', error);
+    return null;
+  }
+}
+
+async function writeMaterialLibrary() {
+  try {
+    const db = await openMaterialLibraryDb();
+    await new Promise((resolve, reject) => {
+      const request = db.transaction(MATERIAL_LIBRARY_STORE, 'readwrite').objectStore(MATERIAL_LIBRARY_STORE).put(materialLibrary, MATERIAL_LIBRARY_RECORD);
+      request.onsuccess = resolve;
+      request.onerror = () => reject(request.error);
+    });
+    db.close();
+  } catch (error) {
+    console.warn('Could not save material library', error);
+  }
+}
+
+function materialPreset(id) { return materialLibrary.find((preset) => preset.id === id); }
+
+function renderMaterialLibrary() {
+  const grid = $('#materialLibraryGrid');
+  if (!grid) return;
+  const filter = $('#materialCategoryFilter')?.value || 'all';
+  grid.replaceChildren();
+  const visible = materialLibrary.filter((preset) => filter === 'all' || preset.category === filter);
+  visible.forEach((preset) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.dataset.materialPreset = preset.id;
+    button.classList.toggle('active', activeMaterialPresetId === preset.id);
+    button.disabled = !selectedMesh;
+    button.innerHTML = `<i class="material-sphere" style="--material-color:${preset.color}"></i><span>${preset.name}</span>`;
+    button.addEventListener('click', () => applyMaterialPreset(preset.id));
+    grid.append(button);
+  });
+  if (filter === 'all') {
+    const original = document.createElement('button');
+    original.type = 'button';
+    original.dataset.materialPreset = 'original';
+    original.disabled = !selectedMesh;
+    original.innerHTML = '<i class="material-sphere original"></i><span>Original material</span>';
+    original.addEventListener('click', () => applyMaterialPreset('original'));
+    grid.append(original);
+  }
+  $('#materialLibraryEmpty').hidden = Boolean(visible.length);
+  updateMaterialPresetEditor();
+}
+
+function updateMaterialPresetEditor() {
+  const preset = materialPreset(activeMaterialPresetId);
+  $('#materialPresetName').value = preset?.name || '';
+  $('#materialPresetCategory').value = preset?.category || 'custom';
+  $('#updateMaterialPreset').disabled = !preset;
+  $('#deleteMaterialPreset').disabled = !preset;
+}
+
+async function initializeMaterialLibrary() {
+  for (const select of [$('#materialCategoryFilter'), $('#materialPresetCategory')]) {
+    if (!select) continue;
+    select.replaceChildren(...MATERIAL_CATEGORIES.filter(([id]) => select.id === 'materialCategoryFilter' || id !== 'all').map(([id, label]) => new Option(label, id)));
+  }
+  materialLibrary = (await readMaterialLibrary()) || structuredClone(FACTORY_MATERIALS);
+  renderMaterialLibrary();
+}
+
+function seededRandom(seed) {
+  let value = seed >>> 0;
+  return () => ((value = Math.imul(1664525, value) + 1013904223 >>> 0) / 4294967296);
+}
+
+function makeSurfaceMaps(surface) {
+  if (!surface?.type) return {};
+  const size = 96;
+  const normalData = new Uint8Array(size * size * 4);
+  const roughData = new Uint8Array(size * size * 4);
+  const random = seededRandom([...surface.type].reduce((sum, char) => sum + char.charCodeAt(0), 0));
+  for (let y = 0; y < size; y += 1) for (let x = 0; x < size; x += 1) {
+    const index = (y * size + x) * 4;
+    let noise = random() * 2 - 1;
+    if (surface.type === 'brushed' || surface.type === 'machined') noise = Math.sin(y * (surface.type === 'brushed' ? 2.4 : .85)) * .55 + noise * .45;
+    if (surface.type === 'cast') noise = (random() * random()) * 2 - .7;
+    const amount = Number(surface.amount || .15);
+    normalData.set([128 + noise * 110 * amount, 128 + (random() * 2 - 1) * 90 * amount, 245, 255], index);
+    const gray = THREE.MathUtils.clamp(145 + noise * 90 * amount, 0, 255);
+    roughData.set([gray, gray, gray, 255], index);
+  }
+  const makeTexture = (data, name, colorSpace) => {
+    const texture = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+    texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+    texture.colorSpace = colorSpace;
+    texture.name = name;
+    texture.userData.rendererProcedural = true;
+    texture.needsUpdate = true;
+    return texture;
+  };
+  return {
+    normalMap: makeTexture(normalData, `${surface.type} surface`, THREE.NoColorSpace),
+    roughnessMap: makeTexture(roughData, `${surface.type} roughness`, THREE.NoColorSpace),
+  };
+}
+
 function pbrClone(material) {
-  if (material?.isMeshStandardMaterial) return material.clone();
-  const cloned = new THREE.MeshStandardMaterial({
+  const cloned = new THREE.MeshPhysicalMaterial({
     color: material?.color?.clone?.() || new THREE.Color(0xb8bdbb),
     roughness: Number.isFinite(material?.roughness) ? material.roughness : .5,
     metalness: Number.isFinite(material?.metalness) ? material.metalness : 0,
-    map: material?.map || null,
-    normalMap: material?.normalMap || null,
-    bumpMap: material?.bumpMap || null,
-    bumpScale: Number.isFinite(material?.bumpScale) ? material.bumpScale : 1,
-    alphaMap: material?.alphaMap || null,
-    transparent: Boolean(material?.transparent),
-    opacity: Number.isFinite(material?.opacity) ? material.opacity : 1,
-    side: material?.side ?? THREE.FrontSide,
+    clearcoat: Number(material?.clearcoat || 0), clearcoatRoughness: Number(material?.clearcoatRoughness ?? .5),
+    transmission: Number(material?.transmission || 0), ior: Number(material?.ior || 1.5), thickness: Number(material?.thickness || 0),
+    map: material?.map || null, normalMap: material?.normalMap || null, roughnessMap: material?.roughnessMap || null,
+    metalnessMap: material?.metalnessMap || null, aoMap: material?.aoMap || null, bumpMap: material?.bumpMap || null,
+    alphaMap: material?.alphaMap || null, transparent: Boolean(material?.transparent), opacity: Number(material?.opacity ?? 1),
+    envMapIntensity: Number(material?.envMapIntensity ?? 1), side: material?.side ?? THREE.FrontSide,
   });
+  if (material?.normalScale) cloned.normalScale.copy(material.normalScale);
   cloned.name = material?.name || 'Product material';
+  cloned.userData = structuredClone(material?.userData || {});
   return cloned;
 }
 
@@ -1020,26 +1139,56 @@ function resetMeshMaterial(mesh) {
   mesh.userData.rendererEdited = false;
 }
 
-function applyMaterialPreset(name) {
+function applyTextureTransform(material, scale = 1, rotation = 0) {
+  for (const slot of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap']) {
+    const texture = material[slot];
+    if (!texture) continue;
+    texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+    texture.repeat.set(scale, scale);
+    texture.center.set(.5, .5);
+    texture.rotation = THREE.MathUtils.degToRad(rotation);
+    texture.needsUpdate = true;
+  }
+  material.userData.rendererTextureScale = scale;
+  material.userData.rendererTextureRotation = rotation;
+}
+
+async function applyPresetToMaterial(material, preset) {
+  material.color.set(preset.color);
+  for (const key of ['roughness', 'metalness', 'clearcoat', 'clearcoatRoughness', 'transmission', 'ior', 'thickness', 'opacity', 'envMapIntensity']) material[key] = Number(preset[key] ?? material[key]);
+  material.transparent = material.opacity < 1 || material.transmission > 0;
+  for (const slot of ['normalMap', 'roughnessMap']) if (material[slot]?.userData?.rendererProcedural) material[slot] = null;
+  Object.assign(material, makeSurfaceMaps(preset.surface));
+  for (const [slot, colorTexture] of [['map', true], ['normalMap', false], ['roughnessMap', false], ['metalnessMap', false], ['aoMap', false]]) {
+    const state = preset.textures?.[slot];
+    if (state?.dataUrl) material[slot] = await textureFromDataUrl(state.dataUrl, state.fileName, colorTexture);
+  }
+  material.normalScale.setScalar(Number(preset.normalStrength ?? 0));
+  material.userData.rendererSurface = structuredClone(preset.surface || null);
+  applyTextureTransform(material, Number(preset.surface?.scale || 1), 0);
+  material.name = preset.name;
+  material.needsUpdate = true;
+}
+
+async function applyPresetToMesh(mesh, preset) {
+  if (preset.textures?.aoMap && mesh.geometry?.attributes?.uv && !mesh.geometry.attributes.uv1) mesh.geometry.setAttribute('uv1', mesh.geometry.attributes.uv.clone());
+  await Promise.all(ensureEditableMaterials(mesh).map((material) => applyPresetToMaterial(material, preset)));
+}
+
+async function applyMaterialPreset(name) {
   if (!selectedMesh) return showToast('Click a part before choosing a material');
   const targets = selectedTargets();
   if (name === 'original') {
     targets.forEach(resetMeshMaterial);
+    activeMaterialPresetId = null;
     updateMaterialUi();
     showToast(`Restored ${targets.length > 1 ? `${targets.length} matching parts` : 'the original material'}`);
     return;
   }
-  const preset = materialPresets[name];
+  const preset = materialPreset(name);
   if (!preset) return;
-  targets.forEach((mesh) => {
-    ensureEditableMaterials(mesh).forEach((material) => {
-      material.color?.set(preset.color);
-      material.roughness = preset.roughness;
-      material.metalness = preset.metalness;
-      if ('clearcoat' in material) material.clearcoat = name === 'satin-plastic' ? .18 : 0;
-      material.needsUpdate = true;
-    });
-  });
+  await Promise.all(targets.map((mesh) => applyPresetToMesh(mesh, preset)));
+  activeMaterialPresetId = name;
   updateMaterialUi();
   showToast(`Applied ${name.replaceAll('-', ' ')}${targets.length > 1 ? ` to ${targets.length} parts` : ''}`);
 }
@@ -1049,11 +1198,99 @@ function applyMaterialValue(property, value) {
   selectedTargets().forEach((mesh) => {
     ensureEditableMaterials(mesh).forEach((material) => {
       if (property === 'color') material.color?.set(value);
+      else if (property === 'normalStrength') material.normalScale.setScalar(value);
+      else if (property === 'textureScale') applyTextureTransform(material, value, Number(material.userData.rendererTextureRotation || 0));
+      else if (property === 'textureRotation') applyTextureTransform(material, Number(material.userData.rendererTextureScale || 1), value);
       else material[property] = value;
+      if (property === 'opacity' || property === 'transmission') material.transparent = material.opacity < 1 || material.transmission > 0;
       material.needsUpdate = true;
     });
   });
   updateMaterialUi(false);
+}
+
+function captureSelectedMaterialPreset() {
+  const material = materialArray(selectedMesh || {})[0];
+  if (!material) return null;
+  return {
+    name: $('#materialPresetName').value.trim() || 'Custom material', category: $('#materialPresetCategory').value || 'custom',
+    color: `#${material.color.getHexString()}`, roughness: material.roughness, metalness: material.metalness,
+    clearcoat: material.clearcoat, clearcoatRoughness: material.clearcoatRoughness, transmission: material.transmission,
+    ior: material.ior, thickness: material.thickness, opacity: material.opacity, envMapIntensity: material.envMapIntensity,
+    normalStrength: material.normalScale?.x || 0, surface: structuredClone(material.userData.rendererSurface || null),
+    textures: Object.fromEntries(['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap'].map((slot) => [slot, textureState(material[slot])])),
+  };
+}
+
+function uniqueMaterialId(name) {
+  const root = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'custom-material';
+  let id = root; let suffix = 2;
+  while (materialPreset(id)) id = `${root}-${suffix++}`;
+  return id;
+}
+
+function downloadBlob(blob, fileName) {
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = fileName;
+  anchor.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
+async function saveNewMaterialPreset() {
+  if (!selectedMesh) return showToast('Click a part before saving a material');
+  const captured = captureSelectedMaterialPreset();
+  captured.id = uniqueMaterialId(captured.name);
+  materialLibrary.push(captured); activeMaterialPresetId = captured.id;
+  await writeMaterialLibrary(); renderMaterialLibrary(); showToast(`Saved ${captured.name}`);
+}
+
+async function updateActiveMaterialPreset() {
+  const index = materialLibrary.findIndex((preset) => preset.id === activeMaterialPresetId);
+  if (index < 0 || !selectedMesh) return;
+  materialLibrary[index] = { ...captureSelectedMaterialPreset(), id: activeMaterialPresetId };
+  await writeMaterialLibrary(); renderMaterialLibrary(); showToast('Material preset updated');
+}
+
+async function deleteActiveMaterialPreset() {
+  const preset = materialPreset(activeMaterialPresetId); if (!preset) return;
+  materialLibrary = materialLibrary.filter((item) => item.id !== activeMaterialPresetId); activeMaterialPresetId = null;
+  await writeMaterialLibrary(); renderMaterialLibrary(); showToast(`Deleted ${preset.name}`);
+}
+
+async function resetMaterialLibrary() {
+  materialLibrary = structuredClone(FACTORY_MATERIALS); activeMaterialPresetId = null;
+  await writeMaterialLibrary(); renderMaterialLibrary(); showToast('Factory materials restored');
+}
+
+function exportMaterialLibrary() {
+  const blob = new Blob([JSON.stringify({ version: 1, materials: materialLibrary }, null, 2)], { type: 'application/json' });
+  downloadBlob(blob, 'renderererer-material-library.json');
+}
+
+async function importMaterialLibrary(file) {
+  try {
+    const parsed = JSON.parse(await file.text());
+    const presets = Array.isArray(parsed) ? parsed : parsed.materials;
+    if (!Array.isArray(presets) || !presets.length) throw new Error('No materials');
+    materialLibrary = presets; activeMaterialPresetId = null; await writeMaterialLibrary(); renderMaterialLibrary(); showToast(`Imported ${presets.length} materials`);
+  } catch (error) { console.error(error); showToast('That material library could not be imported'); }
+}
+
+async function autoAssignMaterials() {
+  if (!currentObject) return;
+  let matches = 0;
+  const assignments = [];
+  currentObject.traverse((mesh) => {
+    if (!mesh.isMesh || mesh.userData.isProductLabel) return;
+    const search = `${mesh.name} ${materialArray(mesh).map((material) => material.name).join(' ')}`;
+    const rule = MATERIAL_RULES.find((candidate) => candidate.test.test(search));
+    const preset = rule && materialPreset(rule.material);
+    if (preset) { assignments.push(applyPresetToMesh(mesh, preset)); matches += 1; }
+  });
+  await Promise.all(assignments);
+  updateMaterialUi(); showToast(matches ? `Assigned materials to ${matches} parts` : 'No recognizable part names were found');
 }
 
 function materialDisplayName(mesh) {
@@ -1062,7 +1299,7 @@ function materialDisplayName(mesh) {
 }
 
 function setAppearanceInputsEnabled(enabled) {
-  ['materialColor','materialHex','materialRoughness','materialRoughnessValue','materialMetalness','materialMetalnessValue','baseTextureButton','normalTextureButton','clearMaterialTextures'].forEach((id) => {
+  ['materialColor','materialHex','materialRoughness','materialRoughnessValue','materialMetalness','materialMetalnessValue','materialClearcoat','materialClearcoatValue','materialClearcoatRoughness','materialClearcoatRoughnessValue','materialTransmission','materialTransmissionValue','materialIor','materialIorValue','materialOpacity','materialOpacityValue','materialEnvIntensity','materialEnvIntensityValue','materialNormalStrength','materialNormalStrengthValue','materialTextureScale','materialTextureScaleValue','materialTextureRotation','materialTextureRotationValue','baseTextureButton','normalTextureButton','roughnessTextureButton','metalnessTextureButton','aoTextureButton','clearMaterialTextures','saveNewMaterialPreset'].forEach((id) => {
     const element = $(`#${id}`);
     if (element) element.disabled = !enabled;
   });
@@ -1081,6 +1318,8 @@ function updateMaterialUi(writeControls = true) {
     setAppearanceInputsEnabled(false);
     $('#baseTextureStatus').textContent = 'None';
     $('#normalTextureStatus').textContent = 'None';
+    $('#roughnessTextureStatus').textContent = 'None'; $('#metalnessTextureStatus').textContent = 'None'; $('#aoTextureStatus').textContent = 'None';
+    renderMaterialLibrary();
     return;
   }
   const material = materialArray(selectedMesh)[0];
@@ -1095,9 +1334,23 @@ function updateMaterialUi(writeControls = true) {
     $('#materialHex').value = hex.toUpperCase();
     setRangePair('materialRoughness', 'materialRoughnessValue', Number(material.roughness ?? .5), Number(material.roughness ?? .5) * 100);
     setRangePair('materialMetalness', 'materialMetalnessValue', Number(material.metalness ?? 0), Number(material.metalness ?? 0) * 100);
+    setRangePair('materialClearcoat', 'materialClearcoatValue', Number(material.clearcoat ?? 0), Number(material.clearcoat ?? 0) * 100);
+    setRangePair('materialClearcoatRoughness', 'materialClearcoatRoughnessValue', Number(material.clearcoatRoughness ?? .5), Number(material.clearcoatRoughness ?? .5) * 100);
+    setRangePair('materialTransmission', 'materialTransmissionValue', Number(material.transmission ?? 0), Number(material.transmission ?? 0) * 100);
+    setRangePair('materialIor', 'materialIorValue', Number(material.ior ?? 1.5));
+    setRangePair('materialOpacity', 'materialOpacityValue', Number(material.opacity ?? 1), Number(material.opacity ?? 1) * 100);
+    setRangePair('materialEnvIntensity', 'materialEnvIntensityValue', Number(material.envMapIntensity ?? 1), Number(material.envMapIntensity ?? 1) * 100);
+    setRangePair('materialNormalStrength', 'materialNormalStrengthValue', Number(material.normalScale?.x ?? 0), Number(material.normalScale?.x ?? 0) * 100);
+    setRangePair('materialTextureScale', 'materialTextureScaleValue', Number(material.userData.rendererTextureScale ?? 1));
+    setRangePair('materialTextureRotation', 'materialTextureRotationValue', Number(material.userData.rendererTextureRotation ?? 0));
   }
-  $('#baseTextureStatus').textContent = material?.map?.userData?.rendererFileName || material?.map?.name || (material?.map ? 'Embedded' : 'None');
-  $('#normalTextureStatus').textContent = material?.normalMap?.userData?.rendererFileName || material?.normalMap?.name || (material?.normalMap ? 'Embedded' : 'None');
+  const textureLabel = (texture) => texture?.userData?.rendererFileName || (texture?.userData?.rendererProcedural ? 'Procedural' : texture?.name || (texture ? 'Embedded' : 'None'));
+  $('#baseTextureStatus').textContent = textureLabel(material?.map);
+  $('#normalTextureStatus').textContent = textureLabel(material?.normalMap);
+  $('#roughnessTextureStatus').textContent = textureLabel(material?.roughnessMap);
+  $('#metalnessTextureStatus').textContent = textureLabel(material?.metalnessMap);
+  $('#aoTextureStatus').textContent = textureLabel(material?.aoMap);
+  renderMaterialLibrary();
 }
 
 function fileToDataUrl(file) {
@@ -1143,8 +1396,11 @@ async function applyTextureFile(file, slot) {
     for (const mesh of targets) {
       const texture = await textureFromDataUrl(dataUrl, file.name, colorTexture);
       ensureEditableMaterials(mesh).forEach((material) => {
+        if (slot === 'aoMap' && mesh.geometry?.attributes?.uv && !mesh.geometry.attributes.uv1) mesh.geometry.setAttribute('uv1', mesh.geometry.attributes.uv.clone());
         material[slot] = texture;
         if (slot === 'map') material.color?.set(0xffffff);
+        if (slot === 'normalMap' || slot === 'roughnessMap') material.userData.rendererSurface = null;
+        applyTextureTransform(material, Number(material.userData.rendererTextureScale || 1), Number(material.userData.rendererTextureRotation || 0));
         material.needsUpdate = true;
       });
     }
@@ -1162,8 +1418,8 @@ function clearSelectedTextures() {
   if (!selectedMesh) return;
   selectedTargets().forEach((mesh) => {
     ensureEditableMaterials(mesh).forEach((material) => {
-      material.map = null;
-      material.normalMap = null;
+      for (const slot of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap']) material[slot] = null;
+      material.userData.rendererSurface = null;
       material.needsUpdate = true;
     });
   });
@@ -1193,14 +1449,16 @@ function cancelLabelPlacement(showMessage = true) {
 }
 
 function makeLabelMaterial(texture) {
-  return new THREE.MeshStandardMaterial({
+  return new THREE.MeshPhysicalMaterial({
     color: 0xffffff,
     map: texture,
     transparent: true,
     alphaTest: .015,
     roughness: .4,
     metalness: 0,
-    side: THREE.DoubleSide,
+    clearcoat: .12,
+    clearcoatRoughness: .55,
+    side: THREE.FrontSide,
     polygonOffset: true,
     polygonOffsetFactor: -4,
     polygonOffsetUnits: -4,
@@ -1213,6 +1471,8 @@ async function placePendingLabel(hit) {
   showStatus(`Placing ${pending.fileName}…`);
   try {
     const texture = await textureFromDataUrl(pending.dataUrl, pending.fileName, true);
+    texture.flipY = true;
+    texture.needsUpdate = true;
     const maxSize = Math.max(state.pivotReferenceSize.x, state.pivotReferenceSize.y, state.pivotReferenceSize.z, 1);
     const width = maxSize * .34;
     const height = width / Math.max(pending.aspect, .05);
@@ -1225,6 +1485,8 @@ async function placePendingLabel(hit) {
     label.userData.labelGeometry = { width, height };
 
     const normal = hit.face.normal.clone().applyMatrix3(new THREE.Matrix3().getNormalMatrix(hit.object.matrixWorld)).normalize();
+    const towardCamera = activeCamera.getWorldPosition(new THREE.Vector3()).sub(hit.point).normalize();
+    if (normal.dot(towardCamera) < 0) normal.negate();
     const xAxis = new THREE.Vector3().setFromMatrixColumn(activeCamera.matrixWorld, 0).projectOnPlane(normal);
     if (xAxis.lengthSq() < 1e-6) xAxis.set(1, 0, 0).projectOnPlane(normal);
     xAxis.normalize();
@@ -1239,7 +1501,7 @@ async function placePendingLabel(hit) {
     label.userData.labelBasePosition = label.position.toArray();
     label.userData.labelBaseQuaternion = label.quaternion.toArray();
     label.userData.labelBaseScale = label.scale.toArray();
-    label.userData.labelParams = { scale: 1, rotation: 0, x: 0, y: 0, lift: 0 };
+    label.userData.labelParams = { scale: 1, rotation: 0, x: 0, y: 0, lift: 0, flipX: false, flipY: false };
     label.castShadow = false;
     label.receiveShadow = false;
     productLabels.push(label);
@@ -1272,6 +1534,8 @@ function updateSelectedLabelTransform() {
   selectedLabel.quaternion.copy(baseQuaternion);
   selectedLabel.rotateZ(THREE.MathUtils.degToRad(params.rotation));
   selectedLabel.scale.copy(baseScale).multiplyScalar(params.scale);
+  selectedLabel.scale.x *= params.flipX ? -1 : 1;
+  selectedLabel.scale.y *= params.flipY ? -1 : 1;
   selectedLabel.updateMatrixWorld(true);
   selectionHelper?.update();
 }
@@ -1287,6 +1551,10 @@ function updateLabelControls() {
   setRangePair('labelPositionX', 'labelPositionXValue', params.x);
   setRangePair('labelPositionY', 'labelPositionYValue', params.y);
   setRangePair('labelLift', 'labelLiftValue', params.lift);
+  $('#labelFlipX').classList.toggle('active', Boolean(params.flipX));
+  $('#labelFlipY').classList.toggle('active', Boolean(params.flipY));
+  $('#labelFlipX').setAttribute('aria-pressed', String(Boolean(params.flipX)));
+  $('#labelFlipY').setAttribute('aria-pressed', String(Boolean(params.flipY)));
 }
 
 function renderLabelList() {
@@ -1354,8 +1622,21 @@ function serializeMaterial(material) {
     metalness: Number(material.metalness ?? 0),
     opacity: Number(material.opacity ?? 1),
     transparent: Boolean(material.transparent),
+    clearcoat: Number(material.clearcoat ?? 0),
+    clearcoatRoughness: Number(material.clearcoatRoughness ?? .5),
+    transmission: Number(material.transmission ?? 0),
+    ior: Number(material.ior ?? 1.5),
+    thickness: Number(material.thickness ?? 0),
+    envMapIntensity: Number(material.envMapIntensity ?? 1),
+    normalStrength: Number(material.normalScale?.x ?? 0),
+    textureScale: Number(material.userData.rendererTextureScale ?? 1),
+    textureRotation: Number(material.userData.rendererTextureRotation ?? 0),
+    surface: structuredClone(material.userData.rendererSurface || null),
     map: textureState(material.map),
     normalMap: textureState(material.normalMap),
+    roughnessMap: textureState(material.roughnessMap),
+    metalnessMap: textureState(material.metalnessMap),
+    aoMap: textureState(material.aoMap),
   };
 }
 
@@ -1406,9 +1687,17 @@ async function applySerializedMaterial(mesh, states) {
     material.roughness = Number(saved.roughness ?? .5);
     material.metalness = Number(saved.metalness ?? 0);
     material.opacity = Number(saved.opacity ?? 1);
-    material.transparent = Boolean(saved.transparent);
-    if (saved.map?.dataUrl) material.map = await textureFromDataUrl(saved.map.dataUrl, saved.map.fileName, true);
-    if (saved.normalMap?.dataUrl) material.normalMap = await textureFromDataUrl(saved.normalMap.dataUrl, saved.normalMap.fileName, false);
+    material.clearcoat = Number(saved.clearcoat ?? 0); material.clearcoatRoughness = Number(saved.clearcoatRoughness ?? .5);
+    material.transmission = Number(saved.transmission ?? 0); material.ior = Number(saved.ior ?? 1.5); material.thickness = Number(saved.thickness ?? 0);
+    material.envMapIntensity = Number(saved.envMapIntensity ?? 1); material.normalScale.setScalar(Number(saved.normalStrength ?? 0));
+    material.transparent = Boolean(saved.transparent || material.opacity < 1 || material.transmission > 0);
+    material.userData.rendererSurface = structuredClone(saved.surface || null);
+    Object.assign(material, makeSurfaceMaps(saved.surface));
+    for (const [slot, colorTexture] of [['map', true], ['normalMap', false], ['roughnessMap', false], ['metalnessMap', false], ['aoMap', false]]) {
+      const state = saved[slot]; if (state?.dataUrl) material[slot] = await textureFromDataUrl(state.dataUrl, state.fileName, colorTexture);
+    }
+    if (saved.aoMap && mesh.geometry?.attributes?.uv && !mesh.geometry.attributes.uv1) mesh.geometry.setAttribute('uv1', mesh.geometry.attributes.uv.clone());
+    applyTextureTransform(material, Number(saved.textureScale ?? 1), Number(saved.textureRotation ?? 0));
     material.needsUpdate = true;
   }
 }
@@ -1416,6 +1705,8 @@ async function applySerializedMaterial(mesh, states) {
 async function restoreSerializedLabel(saved) {
   if (!saved?.dataUrl || !saved?.geometry) return;
   const texture = await textureFromDataUrl(saved.dataUrl, saved.name, true);
+  texture.flipY = true;
+  texture.needsUpdate = true;
   const label = new THREE.Mesh(new THREE.PlaneGeometry(saved.geometry.width, saved.geometry.height), makeLabelMaterial(texture));
   label.name = `Label · ${saved.name}`;
   label.userData.isProductLabel = true;
@@ -1426,7 +1717,7 @@ async function restoreSerializedLabel(saved) {
   label.userData.labelBasePosition = saved.basePosition;
   label.userData.labelBaseQuaternion = saved.baseQuaternion;
   label.userData.labelBaseScale = saved.baseScale;
-  label.userData.labelParams = { scale: 1, rotation: 0, x: 0, y: 0, lift: 0, ...(saved.params || {}) };
+  label.userData.labelParams = { scale: 1, rotation: 0, x: 0, y: 0, lift: 0, flipX: false, flipY: false, ...(saved.params || {}) };
   label.position.fromArray(saved.basePosition);
   label.quaternion.fromArray(saved.baseQuaternion);
   label.scale.fromArray(saved.baseScale);
@@ -1546,7 +1837,15 @@ $('#presetName').addEventListener('keydown', (event) => { if (event.key === 'Ent
 controls.addEventListener('start', () => $$('.angle-grid button').forEach((button) => button.classList.remove('active')));
 
 $$('[data-side-tab]').forEach((button) => button.addEventListener('click', () => switchSidebarTab(button.dataset.sideTab)));
-$$('[data-material-preset]').forEach((button) => button.addEventListener('click', () => applyMaterialPreset(button.dataset.materialPreset)));
+$('#materialCategoryFilter').addEventListener('change', renderMaterialLibrary);
+$('#saveNewMaterialPreset').addEventListener('click', saveNewMaterialPreset);
+$('#updateMaterialPreset').addEventListener('click', updateActiveMaterialPreset);
+$('#deleteMaterialPreset').addEventListener('click', deleteActiveMaterialPreset);
+$('#resetMaterialLibrary').addEventListener('click', resetMaterialLibrary);
+$('#exportMaterialLibrary').addEventListener('click', exportMaterialLibrary);
+$('#importMaterialLibraryButton').addEventListener('click', () => $('#importMaterialLibraryInput').click());
+$('#importMaterialLibraryInput').addEventListener('change', (event) => { const [file] = event.target.files; if (file) importMaterialLibrary(file); event.target.value = ''; });
+$('#autoAssignMaterials').addEventListener('click', autoAssignMaterials);
 
 $('#materialColor').addEventListener('input', (event) => {
   $('#materialHex').value = event.target.value.toUpperCase();
@@ -1562,16 +1861,33 @@ $('#materialHex').addEventListener('change', commitMaterialHex);
 $('#materialHex').addEventListener('keydown', (event) => { if (event.key === 'Enter') { commitMaterialHex(); event.target.blur(); } });
 bindRangePair({ rangeId: 'materialRoughness', numberId: 'materialRoughnessValue', rangeToNumber: (value) => value * 100, numberToRange: (value) => value / 100, onChange: (value) => applyMaterialValue('roughness', value) });
 bindRangePair({ rangeId: 'materialMetalness', numberId: 'materialMetalnessValue', rangeToNumber: (value) => value * 100, numberToRange: (value) => value / 100, onChange: (value) => applyMaterialValue('metalness', value) });
+bindRangePair({ rangeId: 'materialClearcoat', numberId: 'materialClearcoatValue', rangeToNumber: (value) => value * 100, numberToRange: (value) => value / 100, onChange: (value) => applyMaterialValue('clearcoat', value) });
+bindRangePair({ rangeId: 'materialClearcoatRoughness', numberId: 'materialClearcoatRoughnessValue', rangeToNumber: (value) => value * 100, numberToRange: (value) => value / 100, onChange: (value) => applyMaterialValue('clearcoatRoughness', value) });
+bindRangePair({ rangeId: 'materialTransmission', numberId: 'materialTransmissionValue', rangeToNumber: (value) => value * 100, numberToRange: (value) => value / 100, onChange: (value) => applyMaterialValue('transmission', value) });
+bindRangePair({ rangeId: 'materialIor', numberId: 'materialIorValue', onChange: (value) => applyMaterialValue('ior', value) });
+bindRangePair({ rangeId: 'materialOpacity', numberId: 'materialOpacityValue', rangeToNumber: (value) => value * 100, numberToRange: (value) => value / 100, onChange: (value) => applyMaterialValue('opacity', value) });
+bindRangePair({ rangeId: 'materialEnvIntensity', numberId: 'materialEnvIntensityValue', rangeToNumber: (value) => value * 100, numberToRange: (value) => value / 100, onChange: (value) => applyMaterialValue('envMapIntensity', value) });
+bindRangePair({ rangeId: 'materialNormalStrength', numberId: 'materialNormalStrengthValue', rangeToNumber: (value) => value * 100, numberToRange: (value) => value / 100, onChange: (value) => applyMaterialValue('normalStrength', value) });
+bindRangePair({ rangeId: 'materialTextureScale', numberId: 'materialTextureScaleValue', onChange: (value) => applyMaterialValue('textureScale', value) });
+bindRangePair({ rangeId: 'materialTextureRotation', numberId: 'materialTextureRotationValue', onChange: (value) => applyMaterialValue('textureRotation', value) });
 
 $('#baseTextureButton').addEventListener('click', () => $('#baseTextureInput').click());
 $('#normalTextureButton').addEventListener('click', () => $('#normalTextureInput').click());
+$('#roughnessTextureButton').addEventListener('click', () => $('#roughnessTextureInput').click());
+$('#metalnessTextureButton').addEventListener('click', () => $('#metalnessTextureInput').click());
+$('#aoTextureButton').addEventListener('click', () => $('#aoTextureInput').click());
 $('#baseTextureInput').addEventListener('change', (event) => { const [file] = event.target.files; if (file) applyTextureFile(file, 'map'); event.target.value = ''; });
 $('#normalTextureInput').addEventListener('change', (event) => { const [file] = event.target.files; if (file) applyTextureFile(file, 'normalMap'); event.target.value = ''; });
+$('#roughnessTextureInput').addEventListener('change', (event) => { const [file] = event.target.files; if (file) applyTextureFile(file, 'roughnessMap'); event.target.value = ''; });
+$('#metalnessTextureInput').addEventListener('change', (event) => { const [file] = event.target.files; if (file) applyTextureFile(file, 'metalnessMap'); event.target.value = ''; });
+$('#aoTextureInput').addEventListener('change', (event) => { const [file] = event.target.files; if (file) applyTextureFile(file, 'aoMap'); event.target.value = ''; });
 $('#clearMaterialTextures').addEventListener('click', clearSelectedTextures);
 
 $('#addLabelButton').addEventListener('click', () => $('#labelImageInput').click());
 $('#labelImageInput').addEventListener('change', (event) => { const [file] = event.target.files; if (file) beginLabelPlacement(file); event.target.value = ''; });
 $('#deleteSelectedLabel').addEventListener('click', () => deleteLabel());
+$('#labelFlipX').addEventListener('click', () => { if (!selectedLabel) return; selectedLabel.userData.labelParams.flipX = !selectedLabel.userData.labelParams.flipX; updateSelectedLabelTransform(); updateLabelControls(); });
+$('#labelFlipY').addEventListener('click', () => { if (!selectedLabel) return; selectedLabel.userData.labelParams.flipY = !selectedLabel.userData.labelParams.flipY; updateSelectedLabelTransform(); updateLabelControls(); });
 const setLabelParam = (property, value) => {
   if (!selectedLabel) return;
   selectedLabel.userData.labelParams[property] = value;
@@ -1884,3 +2200,4 @@ resizeRenderer();
 fitCameraToObject();
 updateAngleBaselineUi();
 renderCameraPresets();
+initializeMaterialLibrary();
