@@ -30,6 +30,7 @@ const state = {
   angleBaseline: null,
   modelScale: 1,
   centerline: { x: 0, y: 0, z: 0 },
+  explodeAmount: 0,
   baseObjectPosition: new THREE.Vector3(),
   basePivotPosition: new THREE.Vector3(),
   pivotReferenceSize: new THREE.Vector3(1, 1, 1),
@@ -37,6 +38,8 @@ const state = {
 
 const CAMERA_PRESET_KEY = 'product-shot-studio.camera-presets.v1';
 let cameraPresets = readCameraPresets();
+const EXPLODED_PRESET_KEY = 'renderererer.exploded-view-presets.v1';
+let explodedViewPresets = readExplodedViewPresets();
 
 const MATERIAL_LIBRARY_DB = 'renderererer-material-library-v1';
 const MATERIAL_LIBRARY_STORE = 'library';
@@ -53,6 +56,8 @@ let selectionHelper = null;
 let pointerDown = null;
 let pendingLabel = null;
 let productLabels = [];
+let explodeUnits = [];
+let explodeDistance = 1;
 
 const scene = new THREE.Scene();
 const pivotRoot = new THREE.Group();
@@ -673,6 +678,253 @@ function renderCameraPresets() {
   });
 }
 
+function readExplodedViewPresets() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(EXPLODED_PRESET_KEY) || '[]');
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function persistExplodedViewPresets() {
+  try { localStorage.setItem(EXPLODED_PRESET_KEY, JSON.stringify(explodedViewPresets)); }
+  catch { showToast('Exploded view presets could not be saved in this browser'); }
+}
+
+function deterministicExplodeDirection(key) {
+  let hash = 2166136261;
+  for (const character of key) {
+    hash ^= character.charCodeAt(0);
+    hash = Math.imul(hash, 16777619);
+  }
+  const angle = ((hash >>> 0) % 360) * Math.PI / 180;
+  const elevation = ((((hash >>> 9) % 120) - 60) / 180) * Math.PI;
+  return new THREE.Vector3(
+    Math.cos(angle) * Math.cos(elevation),
+    Math.sin(elevation),
+    Math.sin(angle) * Math.cos(elevation),
+  ).normalize();
+}
+
+function buildExplodeUnits(root) {
+  explodeUnits = [];
+  state.explodeAmount = 0;
+  setRangePair('explodeAmount', 'explodeAmountValue', 0);
+  root.updateMatrixWorld(true);
+
+  const modelBox = new THREE.Box3().setFromObject(root);
+  const modelCenterLocal = root.worldToLocal(modelBox.getCenter(new THREE.Vector3()));
+  const worldSize = modelBox.getSize(new THREE.Vector3());
+  const worldScale = root.getWorldScale(new THREE.Vector3());
+  const localSize = new THREE.Vector3(
+    worldSize.x / Math.max(Math.abs(worldScale.x), 1e-6),
+    worldSize.y / Math.max(Math.abs(worldScale.y), 1e-6),
+    worldSize.z / Math.max(Math.abs(worldScale.z), 1e-6),
+  );
+  explodeDistance = Math.max(localSize.x, localSize.y, localSize.z, 1) * .55;
+
+  root.traverse((node) => {
+    if (!node.isMesh || node.userData.isProductLabel) return;
+    let ancestor = node.parent;
+    while (ancestor && ancestor !== root) {
+      if (ancestor.isMesh && !ancestor.userData.isProductLabel) return;
+      ancestor = ancestor.parent;
+    }
+    const path = node.userData.rendererPath || `part-${explodeUnits.length + 1}`;
+    const centerWorld = new THREE.Box3().setFromObject(node).getCenter(new THREE.Vector3());
+    const centerLocal = root.worldToLocal(centerWorld.clone());
+    const direction = centerLocal.sub(modelCenterLocal);
+    if (direction.lengthSq() < 1e-8) direction.copy(deterministicExplodeDirection(path));
+    else direction.normalize();
+    const originLocal = root.worldToLocal(node.getWorldPosition(new THREE.Vector3()));
+    explodeUnits.push({
+      id: path,
+      node,
+      name: node.name?.trim() || `Part ${explodeUnits.length + 1}`,
+      enabled: true,
+      originalPosition: node.position.clone(),
+      originLocal,
+      direction,
+    });
+  });
+
+  explodeUnits.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  renderExplodePartList();
+  renderExplodedViewPresets();
+}
+
+function applyExplodedView() {
+  if (!currentObject || !explodeUnits.length) return;
+  explodeUnits.forEach((unit) => unit.node.position.copy(unit.originalPosition));
+  currentObject.updateMatrixWorld(true);
+  const distance = explodeDistance * state.explodeAmount / 100;
+
+  explodeUnits.forEach((unit) => {
+    if (!unit.enabled || distance === 0 || !unit.node.parent) return;
+    const desiredLocal = unit.originLocal.clone().addScaledVector(unit.direction, distance);
+    const desiredWorld = currentObject.localToWorld(desiredLocal);
+    unit.node.position.copy(unit.node.parent.worldToLocal(desiredWorld));
+    unit.node.updateMatrixWorld(true);
+  });
+  currentObject.updateMatrixWorld(true);
+  selectionHelper?.update();
+}
+
+function setExplodeAmount(value) {
+  state.explodeAmount = THREE.MathUtils.clamp(Number(value) || 0, 0, 150);
+  applyExplodedView();
+}
+
+function renderExplodePartList() {
+  const list = $('#explodePartList');
+  if (!list) return;
+  list.replaceChildren();
+  const included = explodeUnits.filter((unit) => unit.enabled).length;
+  $('#explodePartCount').textContent = explodeUnits.length ? `${included}/${explodeUnits.length} moving` : '0 parts';
+  const canExplode = explodeUnits.length > 1;
+  $('#explodeAmount').disabled = !canExplode;
+  $('#explodeAmountValue').disabled = !canExplode;
+  $('#saveExplodedPreset').disabled = !canExplode;
+
+  if (!explodeUnits.length) {
+    const empty = document.createElement('div');
+    empty.className = 'explode-part-empty';
+    empty.textContent = 'No separate model parts were found.';
+    list.append(empty);
+    return;
+  }
+
+  explodeUnits.forEach((unit, index) => {
+    const row = document.createElement('div');
+    row.className = `explode-part-item${unit.enabled ? ' active' : ''}`;
+    const toggleLabel = document.createElement('label');
+    const toggle = document.createElement('input');
+    toggle.type = 'checkbox';
+    toggle.checked = unit.enabled;
+    toggle.setAttribute('aria-label', `Move ${unit.name}`);
+    toggle.addEventListener('change', () => {
+      unit.enabled = toggle.checked;
+      applyExplodedView();
+      renderExplodePartList();
+    });
+    toggleLabel.append(toggle);
+    const select = document.createElement('button');
+    select.type = 'button';
+    select.className = 'explode-part-select';
+    select.title = unit.id;
+    select.textContent = `${unit.name}${explodeUnits.filter((item) => item.name === unit.name).length > 1 ? ` · ${index + 1}` : ''}`;
+    select.addEventListener('click', () => selectMesh(unit.node));
+    row.append(toggleLabel, select);
+    list.append(row);
+  });
+
+  if (!canExplode) {
+    const note = document.createElement('div');
+    note.className = 'explode-part-empty';
+    note.textContent = 'This file contains one combined mesh. Export separate assembly parts to create an exploded view.';
+    list.append(note);
+  }
+}
+
+function setAllExplodeParts(enabled) {
+  explodeUnits.forEach((unit) => { unit.enabled = enabled; });
+  applyExplodedView();
+  renderExplodePartList();
+}
+
+function reassembleModel(showMessage = true) {
+  state.explodeAmount = 0;
+  setRangePair('explodeAmount', 'explodeAmountValue', 0);
+  applyExplodedView();
+  if (showMessage) showToast('Model reassembled');
+}
+
+function currentModelExplodedPresets() {
+  return explodedViewPresets.filter((preset) => preset.model === state.objectName);
+}
+
+function saveExplodedViewPreset() {
+  const input = $('#explodePresetName');
+  const name = input.value.trim();
+  if (!name) {
+    input.focus();
+    showToast('Name this exploded view first');
+    return;
+  }
+  if (explodeUnits.length < 2) return showToast('This model needs separate parts to save an exploded view');
+  const preset = {
+    id: crypto.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}`,
+    name,
+    model: state.objectName,
+    amount: state.explodeAmount,
+    enabledPaths: explodeUnits.filter((unit) => unit.enabled).map((unit) => unit.id),
+    createdAt: Date.now(),
+  };
+  const existingIndex = explodedViewPresets.findIndex((item) => item.model === state.objectName && item.name.toLowerCase() === name.toLowerCase());
+  if (existingIndex >= 0) {
+    preset.id = explodedViewPresets[existingIndex].id;
+    explodedViewPresets.splice(existingIndex, 1, preset);
+  } else {
+    explodedViewPresets.unshift(preset);
+  }
+  persistExplodedViewPresets();
+  renderExplodedViewPresets();
+  input.value = '';
+  showToast(existingIndex >= 0 ? `Updated “${name}”` : `Saved “${name}”`);
+}
+
+function applyExplodedViewPreset(preset) {
+  const enabled = new Set(preset.enabledPaths || []);
+  explodeUnits.forEach((unit) => { unit.enabled = enabled.has(unit.id); });
+  state.explodeAmount = THREE.MathUtils.clamp(Number(preset.amount) || 0, 0, 150);
+  setRangePair('explodeAmount', 'explodeAmountValue', state.explodeAmount);
+  applyExplodedView();
+  renderExplodePartList();
+  showToast(`Applied “${preset.name}”`);
+}
+
+function renderExplodedViewPresets() {
+  const list = $('#explodePresetList');
+  if (!list) return;
+  list.replaceChildren();
+  const presets = currentModelExplodedPresets();
+  if (!presets.length) {
+    const empty = document.createElement('div');
+    empty.className = 'preset-empty';
+    empty.textContent = 'No exploded views for this model';
+    list.append(empty);
+    return;
+  }
+  presets.forEach((preset) => {
+    const row = document.createElement('div');
+    row.className = 'preset-item';
+    const apply = document.createElement('button');
+    apply.type = 'button';
+    apply.className = 'preset-apply';
+    const title = document.createElement('strong');
+    title.textContent = preset.name;
+    const detail = document.createElement('small');
+    detail.textContent = `${Math.round(preset.amount || 0)}% · ${(preset.enabledPaths || []).length} parts`;
+    apply.append(title, detail);
+    apply.addEventListener('click', () => applyExplodedViewPreset(preset));
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'preset-delete';
+    remove.title = `Delete ${preset.name}`;
+    remove.setAttribute('aria-label', `Delete ${preset.name}`);
+    remove.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 8l8 8M16 8l-8 8"/></svg>';
+    remove.addEventListener('click', () => {
+      explodedViewPresets = explodedViewPresets.filter((item) => item.id !== preset.id);
+      persistExplodedViewPresets();
+      renderExplodedViewPresets();
+      showToast(`Deleted “${preset.name}”`);
+    });
+    row.append(apply, remove);
+    list.append(row);
+  });
+}
+
 function applyLightingPreset(name) {
   const presets = {
     softbox: { exposure: 1, hemi: 1.15, key: 8.5, fill: 4.2, rim: 5.5, keyColor: 0xffffff, fillColor: 0xc8dcff, rimColor: 0x7dc244 },
@@ -847,13 +1099,13 @@ function replaceCurrentObject(object, name, fileCount) {
   orientationPivot.remove(currentObject);
   currentObject = object;
   currentObject.name = name;
+  state.objectName = name.replace(/\.[^.]+$/, '');
   pivotRoot.position.set(0, 0, 0);
   modelPivot.rotation.set(0, 0, 0);
   orientationPivot.rotation.set(0, 0, 0);
   orientationPivot.add(currentObject);
   prepareObject(currentObject);
   initializeAppearanceWorkspace(currentObject);
-  state.objectName = name.replace(/\.[^.]+$/, '');
   $('#fileName').textContent = name;
   $('#fileMeta').textContent = fileCount > 1 ? `${fileCount} files` : extension(name).toUpperCase();
   setRangePair('rotation', 'rotationValue', 0);
@@ -913,6 +1165,7 @@ function initializeAppearanceWorkspace(root) {
     });
   };
   visit(root, 'root');
+  buildExplodeUnits(root);
   clearSelection();
   renderLabelList();
   updateMaterialUi();
@@ -929,8 +1182,11 @@ function clearAppearanceWorkspace() {
   selectedMesh = null;
   selectedLabel = null;
   productLabels = [];
+  explodeUnits = [];
   originalMaterials.clear();
   meshPathIndex.clear();
+  renderExplodePartList();
+  renderExplodedViewPresets();
 }
 
 function setSelectionHelper(object) {
@@ -1504,7 +1760,8 @@ async function placePendingLabel(hit) {
     label.position.copy(hit.point).addScaledVector(normal, maxSize * .0015);
     label.quaternion.setFromRotationMatrix(basis);
     scene.updateMatrixWorld(true);
-    currentObject.attach(label);
+    hit.object.attach(label);
+    label.userData.labelTargetPath = hit.object.userData.rendererPath || null;
     label.userData.labelBasePosition = label.position.toArray();
     label.userData.labelBaseQuaternion = label.quaternion.toArray();
     label.userData.labelBaseScale = label.scale.toArray();
@@ -1657,6 +1914,7 @@ function serializeLabel(label) {
     baseQuaternion: label.userData.labelBaseQuaternion,
     baseScale: label.userData.labelBaseScale,
     params: label.userData.labelParams,
+    targetPath: label.userData.labelTargetPath || null,
   };
 }
 
@@ -1667,7 +1925,7 @@ function saveAppearanceSetup() {
   });
   const setup = {
     format: 'renderererer-appearance-setup',
-    version: 1,
+    version: 2,
     model: state.objectName,
     createdAt: new Date().toISOString(),
     materials,
@@ -1724,11 +1982,13 @@ async function restoreSerializedLabel(saved) {
   label.userData.labelBasePosition = saved.basePosition;
   label.userData.labelBaseQuaternion = saved.baseQuaternion;
   label.userData.labelBaseScale = saved.baseScale;
+  label.userData.labelTargetPath = saved.targetPath || null;
   label.userData.labelParams = { scale: 1, rotation: 0, x: 0, y: 0, lift: 0, flipX: false, flipY: false, ...(saved.params || {}) };
   label.position.fromArray(saved.basePosition);
   label.quaternion.fromArray(saved.baseQuaternion);
   label.scale.fromArray(saved.baseScale);
-  currentObject.add(label);
+  const target = saved.targetPath ? meshPathIndex.get(saved.targetPath) : null;
+  (target || currentObject).add(label);
   productLabels.push(label);
   selectedLabel = label;
   updateSelectedLabelTransform();
@@ -1826,8 +2086,19 @@ bindRangePair({
   numberId: 'centerlineZValue',
   onChange: (value) => setCenterline('z', value),
 });
+bindRangePair({
+  rangeId: 'explodeAmount',
+  numberId: 'explodeAmountValue',
+  onChange: setExplodeAmount,
+});
 $('#resetCenterline').addEventListener('click', () => resetCenterline(true));
 $('#setObjectFront').addEventListener('click', setObjectFrontOrientation);
+$('#reassembleModel').addEventListener('click', () => reassembleModel(true));
+$('#frameExplodedModel').addEventListener('click', () => fitCameraToObject());
+$('#includeAllExplodeParts').addEventListener('click', () => setAllExplodeParts(true));
+$('#excludeAllExplodeParts').addEventListener('click', () => setAllExplodeParts(false));
+$('#saveExplodedPreset').addEventListener('click', saveExplodedViewPreset);
+$('#explodePresetName').addEventListener('keydown', (event) => { if (event.key === 'Enter') saveExplodedViewPreset(); });
 $('#autoRotate').addEventListener('change', (event) => { controls.autoRotate = event.target.checked; controls.autoRotateSpeed = 1.1; });
 $('#groundToggle').addEventListener('change', (event) => { floor.visible = event.target.checked; });
 $('#gridToggle').addEventListener('change', (event) => { grid.visible = event.target.checked; });
@@ -1953,6 +2224,11 @@ function resetScene() {
   currentObject.scale.setScalar(state.baseScale);
   state.modelScale = 1;
   setRangePair('modelScale', 'scaleValue', 1, 100);
+  state.explodeAmount = 0;
+  explodeUnits.forEach((unit) => { unit.enabled = true; });
+  setRangePair('explodeAmount', 'explodeAmountValue', 0);
+  applyExplodedView();
+  renderExplodePartList();
   resetCenterline(false);
   $('#environmentPreset').value = 'softbox'; applyLightingPreset('softbox');
   resetAngleBaseline(false);
@@ -2208,4 +2484,5 @@ resizeRenderer();
 fitCameraToObject();
 updateAngleBaselineUi();
 renderCameraPresets();
+renderExplodedViewPresets();
 initializeMaterialLibrary();
