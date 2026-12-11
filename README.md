@@ -22,7 +22,8 @@ This repository deploys automatically to GitHub Pages from the `main` branch.
 - Tune color, roughness, metalness, clearcoat, transmission, IOR, opacity, reflections, and procedural surface detail
 - Save, update, delete, import, and export reusable custom material presets
 - Add color, normal, roughness, metalness, and ambient-occlusion textures to UV-mapped parts
-- Place transparent PNG or SVG labels exported from Illustrator, with horizontal and vertical flip controls
+- Place color-accurate transparent PNG or SVG labels exported from Illustrator, with fine positioning and flip controls
+- Automatically center imported models around a stable three-axis pivot, with advanced manual correction when source geometry is offset
 - Save reusable appearance and camera setups
 - Export high-resolution transparent PNGs or all nine preset angles as a ZIP
 
