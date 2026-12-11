@@ -6,7 +6,7 @@
   <meta name="description" content="Renderererer — a focused 3D product photography studio for high-resolution transparent renders." />
   <title>Renderererer</title>
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
-  <link rel="stylesheet" href="./styles.css?v=20261210-2" />
+  <link rel="stylesheet" href="./styles.css?v=20261211-1" />
   <script type="importmap">
     {
       "imports": {
@@ -223,6 +223,37 @@
               <span class="toggle-ui"></span>
             </label>
           </section>
+
+          <section class="control-section exploded-view-section">
+            <div class="section-heading"><span>Exploded view</span><span class="preset-count" id="explodePartCount">0 parts</span></div>
+            <div class="control-row explode-amount-row">
+              <div class="range-heading">
+                <label for="explodeAmount">Explode distance</label>
+                <span class="range-number has-unit"><input id="explodeAmountValue" type="number" min="0" max="150" step="1" value="0" aria-label="Explode distance percentage" /><span>%</span></span>
+              </div>
+              <input id="explodeAmount" type="range" min="0" max="150" step="1" value="0" />
+            </div>
+            <div class="explode-actions">
+              <button class="text-button" id="reassembleModel" type="button">Reassemble</button>
+              <button class="text-button" id="frameExplodedModel" type="button">Frame view</button>
+            </div>
+            <details class="explode-parts" open>
+              <summary>Parts to move</summary>
+              <div class="explode-part-toolbar">
+                <button type="button" id="includeAllExplodeParts">Include all</button>
+                <button type="button" id="excludeAllExplodeParts">Include none</button>
+              </div>
+              <div class="explode-part-list" id="explodePartList"></div>
+            </details>
+            <div class="preset-save-row explode-preset-save">
+              <input id="explodePresetName" type="text" maxlength="32" placeholder="Exploded view name" aria-label="Exploded view preset name" />
+              <button id="saveExplodedPreset" type="button" title="Save exploded view" aria-label="Save exploded view">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+              </button>
+            </div>
+            <div class="preset-list explode-preset-list" id="explodePresetList"></div>
+            <p class="local-save-note">Presets are saved for this model in this browser. Models need separate parts to explode.</p>
+          </section>
         </div>
         <div class="privacy-note">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10V7a5 5 0 0 1 10 0v3M6 10h12v10H6z"/></svg>
@@ -391,6 +422,6 @@
   </div>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
-  <script type="module" src="./app.js?v=20261210-2"></script>
+  <script type="module" src="./app.js?v=20261211-1"></script>
 </body>
 </html>
