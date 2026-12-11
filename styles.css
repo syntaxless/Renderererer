@@ -98,9 +98,14 @@ input[type="range"]::-webkit-slider-thumb { appearance: none; width: 13px; heigh
 .camera-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin-top: 14px; }
 .text-button { height: 32px; color: #cbd1cf; border: 1px solid var(--line); background: transparent; border-radius: 7px; font-size: 10px; cursor: pointer; }
 .text-button:hover { border-color: var(--line-strong); background: rgba(255,255,255,.035); }
-.centerline-heading { display: flex; align-items: center; justify-content: space-between; margin-top: 15px; padding-top: 13px; border-top: 1px solid var(--line); }
+.object-front-button { width: 100%; margin-top: 4px; }
+.orientation-note { margin: 7px 0 12px; color: #68716f; font-size: 8px; line-height: 1.45; }
+.object-advanced { margin: 12px 0 4px; padding-top: 9px; border-top: 1px solid var(--line); }
+.object-advanced summary { color: #929b98; font-size: 9px; cursor: pointer; }
+.object-advanced[open] summary { color: #d8dddb; }
+.centerline-heading { display: flex; align-items: center; justify-content: space-between; margin-top: 10px; }
 .centerline-heading > span { color: #d5dbd9; font-size: 9px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; }
-.centerline-heading .text-button { width: 50px; height: 25px; }
+.centerline-heading .text-button { width: auto; height: 25px; }
 .centerline-note { margin: 7px 0 3px; color: #68716f; font-size: 8px; line-height: 1.45; }
 .compact-control-row { padding-top: 8px; }
 .section-hint, .preset-count { color: #66706d; font-size: 8px; font-weight: 650; letter-spacing: .04em; text-transform: none; }
@@ -189,6 +194,7 @@ input[type="range"]::-webkit-slider-thumb { appearance: none; width: 13px; heigh
 .asset-button span { font-size: 10px; }
 .asset-button small { max-width: 105px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #68716f; font-size: 8px; }
 .full-width-text-button { width: 100%; margin-top: 7px; }
+.texture-help { margin: 8px 0 0; color: #68716f; font-size: 8px; line-height: 1.5; }
 
 .label-upload-button { width: 100%; color: #14200e; background: var(--green); }
 .label-help { margin: 9px 0 0; color: #697270; font-size: 8px; line-height: 1.5; }
