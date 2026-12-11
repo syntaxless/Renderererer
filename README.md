@@ -24,6 +24,8 @@ This repository deploys automatically to GitHub Pages from the `main` branch.
 - Add color, normal, roughness, metalness, and ambient-occlusion textures to UV-mapped parts
 - Place color-accurate transparent PNG or SVG labels exported from Illustrator, with fine positioning and flip controls
 - Automatically center imported models around a stable three-axis pivot, with advanced manual correction when source geometry is offset
+- Create exploded views with per-part inclusion, quick reassembly and framing, and model-specific saved presets
+- Keep placed labels attached to their model part while the assembly is exploded
 - Save reusable appearance and camera setups
 - Export high-resolution transparent PNGs or all nine preset angles as a ZIP
 
