@@ -1,1 +1,460 @@
-m´ÎàßΩ©bu™‡∫gß∂)›{möU,jõj«∫‡7an{¶ä)ﬂäW®¢Î_äWõn∑öë∫ﬁjGßrá^vã≠¶În¶)Ì¢Xßz ïÈ‡∂Óò7]y y◊ú°◊¢ûõ≠Ü••ÿ¨¶V≤∂¨ôÎ,j¢äzn∂)È∫◊‚ïÁ^}´•µ˙+≤◊bûä.∂õ≠¢Îi∫◊‚ïÁ^}´•µ˙+≤◊h∫
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Renderererer ‚Äî a focused 3D product photography studio for high-resolution transparent renders." />
+  <title>Renderererer</title>
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
+  <link rel="stylesheet" href="./styles.css?v=20261211-3" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/",
+        "jszip": "https://cdn.jsdelivr.net/npm/jszip@3.10.1/+esm"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand" aria-label="Renderererer">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M13.7 2.5 5.8 13h5.1l-.7 8.5L18.3 10h-5.2l.6-7.5Z"/></svg>
+        </div>
+        <div>
+          <strong>Renderererer</strong>
+        </div>
+      </div>
+
+      <div class="file-pill" id="filePill">
+        <span class="status-dot"></span>
+        <span id="fileName">Studio demo</span>
+        <span class="file-meta" id="fileMeta">Ready</span>
+      </div>
+
+      <div class="top-actions">
+        <button class="button secondary" id="loadButton" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M5 14v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/></svg>
+          Open model
+        </button>
+        <button class="button primary" id="exportButton" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v12m0 0l-4.5-4.5M12 16l4.5-4.5M5 18v1a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-1"/></svg>
+          Export PNG
+        </button>
+      </div>
+      <input id="fileInput" type="file" multiple accept=".glb,.gltf,.3mf,.obj,.mtl,.stl,.fbx,.usdz,image/*,.bin" hidden />
+    </header>
+
+    <main class="workspace">
+      <aside class="panel left-panel" aria-label="Studio controls">
+        <div class="panel-scroll">
+          <section class="control-section">
+            <div class="section-heading">
+              <span>Scene</span>
+              <button class="icon-button" id="resetScene" type="button" title="Reset scene">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v6h6M5.6 15.5A8 8 0 1 0 6 7.5L4 10"/></svg>
+              </button>
+            </div>
+            <label class="field-label" for="environmentPreset">Lighting preset</label>
+            <div class="select-wrap">
+              <select id="environmentPreset">
+                <option value="softbox">Softbox</option>
+                <option value="bright">Bright studio</option>
+                <option value="dramatic">Dramatic</option>
+                <option value="catalog">Catalog</option>
+              </select>
+            </div>
+            <div class="control-row">
+              <div class="range-heading">
+                <label for="exposure">Exposure</label>
+                <span class="range-number"><input id="exposureValue" type="number" min="-2" max="2.5" step="0.05" value="1.00" aria-label="Exposure value" /></span>
+              </div>
+              <input id="exposure" type="range" min="-2" max="2.5" step="0.05" value="1" />
+            </div>
+            <div class="control-row">
+              <div class="range-heading">
+                <label for="shadowStrength">Contact shadow</label>
+                <span class="range-number has-unit"><input id="shadowValue" type="number" min="0" max="80" step="1" value="35" aria-label="Contact shadow percentage" /><span>%</span></span>
+              </div>
+              <input id="shadowStrength" type="range" min="0" max="0.8" step="0.01" value="0.35" />
+            </div>
+          </section>
+
+          <section class="control-section">
+            <div class="section-heading"><span>Camera</span></div>
+            <div class="segmented" id="cameraType" role="group" aria-label="Camera type">
+              <button class="active" type="button" data-camera="perspective">Perspective</button>
+              <button type="button" data-camera="orthographic">Orthographic</button>
+            </div>
+            <div class="control-row" id="focalRow">
+              <div class="range-heading">
+                <label for="focalLength">Focal length</label>
+                <span class="range-number has-unit"><input id="focalValue" type="number" min="24" max="150" step="1" value="70" aria-label="Focal length in millimeters" /><span>mm</span></span>
+              </div>
+              <input id="focalLength" type="range" min="24" max="150" step="1" value="70" />
+            </div>
+            <div class="camera-actions">
+              <button class="text-button" id="frameModel" type="button">Frame object</button>
+              <button class="text-button" id="frontView" type="button">Front view</button>
+            </div>
+          </section>
+
+          <section class="control-section">
+            <div class="section-heading"><span>Object angles</span><span class="section-hint">Click to frame</span></div>
+            <div class="angle-grid" role="group" aria-label="Object angle presets">
+              <button type="button" data-angle="top"><i>‚Üë</i><span>Top</span></button>
+              <button type="button" data-angle="bottom"><i>‚Üì</i><span>Bottom</span></button>
+              <button type="button" data-angle="front"><i>‚óè</i><span>Front</span></button>
+              <button type="button" data-angle="front-elevated"><i>‚Ü•</i><span>Front elevated</span></button>
+              <button type="button" data-angle="back"><i>‚óã</i><span>Back</span></button>
+              <button type="button" data-angle="left"><i>‚Üê</i><span>Left</span></button>
+              <button type="button" data-angle="right"><i>‚Üí</i><span>Right</span></button>
+              <button type="button" data-angle="three-quarter-left"><i>‚Üñ</i><span>3/4 left</span></button>
+              <button type="button" data-angle="three-quarter-right"><i>‚Üó</i><span>3/4 right</span></button>
+            </div>
+            <div class="baseline-actions">
+              <button class="text-button baseline-set" id="setAngleBaseline" type="button">Set current view as baseline</button>
+              <button class="icon-button baseline-reset" id="resetAngleBaseline" type="button" title="Reset angle baseline" aria-label="Reset angle baseline" disabled>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v6h6M5.6 15.5A8 8 0 1 0 6 7.5L4 10"/></svg>
+              </button>
+            </div>
+            <p class="baseline-status" id="angleBaselineStatus">Using the default front view.</p>
+          </section>
+
+          <section class="control-section camera-presets-section">
+            <div class="section-heading"><span>Camera presets</span><span class="preset-count" id="presetCount">0 saved</span></div>
+            <div class="preset-save-row">
+              <input id="presetName" type="text" maxlength="32" placeholder="Preset name" aria-label="Camera preset name" />
+              <button id="saveCameraPreset" type="button" title="Save current camera" aria-label="Save current camera">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+              </button>
+            </div>
+            <div class="preset-list" id="presetList"></div>
+            <p class="local-save-note">Saved in this browser for repeatable shots across models.</p>
+          </section>
+
+          <section class="control-section">
+            <div class="section-heading"><span>Backdrop</span></div>
+            <div class="swatches" role="group" aria-label="Backdrop color">
+              <button class="swatch transparent active" type="button" data-bg="transparent" aria-label="Transparent" title="Transparent"></button>
+              <button class="swatch cloud" type="button" data-bg="cloud" aria-label="Cloud gray" title="Cloud gray"></button>
+              <button class="swatch white" type="button" data-bg="white" aria-label="White" title="White"></button>
+              <button class="swatch charcoal" type="button" data-bg="charcoal" aria-label="Charcoal" title="Charcoal"></button>
+            </div>
+            <label class="toggle-row">
+              <span>Ground shadow</span>
+              <input id="groundToggle" type="checkbox" />
+              <span class="toggle-ui"></span>
+            </label>
+            <label class="toggle-row">
+              <span>Show grid</span>
+              <input id="gridToggle" type="checkbox" />
+              <span class="toggle-ui"></span>
+            </label>
+          </section>
+
+          <section class="control-section">
+            <div class="section-heading"><span>Object</span></div>
+            <div class="control-row">
+              <div class="range-heading">
+                <label for="rotation">Turntable</label>
+                <span class="range-number has-unit"><input id="rotationValue" type="number" min="-180" max="180" step="1" value="0" aria-label="Turntable angle in degrees" /><span>¬∞</span></span>
+              </div>
+              <input id="rotation" type="range" min="-180" max="180" step="1" value="0" />
+            </div>
+            <div class="control-row">
+              <div class="range-heading">
+                <label for="rotateX">Rotate X</label>
+                <span class="range-number has-unit"><input id="rotateXValue" type="number" min="-180" max="180" step="1" value="0" aria-label="Object X rotation in degrees" /><span>¬∞</span></span>
+              </div>
+              <input id="rotateX" type="range" min="-180" max="180" step="1" value="0" />
+            </div>
+            <div class="control-row">
+              <div class="range-heading">
+                <label for="rotateY">Rotate Y</label>
+                <span class="range-number has-unit"><input id="rotateYValue" type="number" min="-180" max="180" step="1" value="0" aria-label="Object Y rotation in degrees" /><span>¬∞</span></span>
+              </div>
+              <input id="rotateY" type="range" min="-180" max="180" step="1" value="0" />
+            </div>
+            <button class="button secondary object-front-button" id="setObjectFront" type="button">Set current orientation as front</button>
+            <p class="orientation-note">Use Rotate X/Y only to correct how an imported model is facing. After setting the front, use the camera, mouse, or angle presets for product shots.</p>
+            <div class="control-row">
+              <div class="range-heading">
+                <label for="modelScale">Scale</label>
+                <span class="range-number has-unit"><input id="scaleValue" type="number" min="25" max="200" step="1" value="100" aria-label="Object scale percentage" /><span>%</span></span>
+              </div>
+              <input id="modelScale" type="range" min="0.25" max="2" step="0.01" value="1" />
+            </div>
+            <details class="object-advanced">
+              <summary>Advanced pivot correction</summary>
+              <div class="centerline-heading">
+                <span>Manual pivot offset</span>
+                <button class="text-button" id="resetCenterline" type="button">Use automatic center</button>
+              </div>
+              <p class="centerline-note">Renderererer now centers the pivot automatically on all three axes. Adjust these only when hidden or offset source geometry throws it off.</p>
+              <div class="control-row compact-control-row">
+              <div class="range-heading">
+                <label for="centerlineX">Centerline X</label>
+                <span class="range-number has-unit"><input id="centerlineXValue" type="number" min="-100" max="100" step="0.1" value="0" aria-label="Centerline X offset percentage" /><span>%</span></span>
+              </div>
+              <input id="centerlineX" type="range" min="-25" max="25" step="0.1" value="0" />
+            </div>
+            <div class="control-row compact-control-row">
+              <div class="range-heading">
+                <label for="centerlineY">Centerline Y</label>
+                <span class="range-number has-unit"><input id="centerlineYValue" type="number" min="-100" max="100" step="0.1" value="0" aria-label="Centerline Y offset percentage" /><span>%</span></span>
+              </div>
+              <input id="centerlineY" type="range" min="-25" max="25" step="0.1" value="0" />
+            </div>
+            <div class="control-row compact-control-row">
+              <div class="range-heading">
+                <label for="centerlineZ">Centerline Z</label>
+                <span class="range-number has-unit"><input id="centerlineZValue" type="number" min="-100" max="100" step="0.1" value="0" aria-label="Centerline Z offset percentage" /><span>%</span></span>
+              </div>
+              <input id="centerlineZ" type="range" min="-25" max="25" step="0.1" value="0" />
+            </div>
+            </details>
+            <label class="toggle-row">
+              <span>Auto-rotate</span>
+              <input id="autoRotate" type="checkbox" />
+              <span class="toggle-ui"></span>
+            </label>
+          </section>
+
+          <section class="control-section exploded-view-section">
+            <div class="section-heading"><span>Exploded view</span><span class="preset-count" id="explodePartCount">0 parts</span></div>
+            <div class="control-row explode-amount-row">
+              <div class="range-heading">
+                <label for="explodeAmount">Explode distance</label>
+                <span class="range-number has-unit"><input id="explodeAmountValue" type="number" min="0" max="150" step="1" value="0" aria-label="Explode distance percentage" /><span>%</span></span>
+              </div>
+              <input id="explodeAmount" type="range" min="0" max="150" step="1" value="0" />
+            </div>
+            <div class="explode-actions">
+              <button class="text-button" id="reassembleModel" type="button">Reassemble</button>
+              <button class="text-button" id="frameExplodedModel" type="button">Frame view</button>
+            </div>
+            <details class="explode-parts" open>
+              <summary>Parts to move</summary>
+              <div class="explode-part-toolbar">
+                <button type="button" id="includeAllExplodeParts">Include all</button>
+                <button type="button" id="excludeAllExplodeParts">Include none</button>
+              </div>
+              <div class="explode-part-list" id="explodePartList"></div>
+            </details>
+            <div class="preset-save-row explode-preset-save">
+              <input id="explodePresetName" type="text" maxlength="32" placeholder="Exploded view name" aria-label="Exploded view preset name" />
+              <button id="saveExplodedPreset" type="button" title="Save exploded view" aria-label="Save exploded view">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+              </button>
+            </div>
+            <div class="preset-list explode-preset-list" id="explodePresetList"></div>
+            <p class="local-save-note">Presets are saved for this model in this browser. Models need separate parts to explode.</p>
+          </section>
+
+          <section class="control-section technical-illustration-section">
+            <div class="section-heading"><span>Technical illustration</span><span class="section-hint">Marketing</span></div>
+            <label class="toggle-row illustration-toggle">
+              <div><span>Illustration mode</span><small>Orthographic view with clean outlines</small></div>
+              <input id="technicalMode" type="checkbox" />
+              <span class="toggle-ui"></span>
+            </label>
+            <div class="technical-controls" id="technicalControls">
+              <label class="field-label" for="technicalPalette">Surface style</label>
+              <div class="select-wrap">
+                <select id="technicalPalette">
+                  <option value="color">Material colors</option>
+                  <option value="monochrome">Monochrome</option>
+                </select>
+              </div>
+              <div class="control-row compact-control-row">
+                <div class="range-heading">
+                  <label for="technicalLineWeight">Outline weight</label>
+                  <span class="range-number has-unit"><input id="technicalLineWeightValue" type="number" min="0.5" max="4" step="0.25" value="1.50" aria-label="Outline weight in pixels" /><span>px</span></span>
+                </div>
+                <input id="technicalLineWeight" type="range" min="0.5" max="4" step="0.25" value="1.5" />
+              </div>
+              <div class="control-row compact-control-row">
+                <div class="range-heading">
+                  <label for="technicalEdgeAngle">Edge detail</label>
+                  <span class="range-number has-unit"><input id="technicalEdgeAngleValue" type="number" min="5" max="80" step="1" value="32" aria-label="Edge detail angle in degrees" /><span>¬∞</span></span>
+                </div>
+                <input id="technicalEdgeAngle" type="range" min="5" max="80" step="1" value="32" />
+              </div>
+            </div>
+            <p class="local-save-note illustration-note">Works with assembled or exploded views. Export on white or with transparency for layouts.</p>
+          </section>
+        </div>
+        <div class="privacy-note">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10V7a5 5 0 0 1 10 0v3M6 10h12v10H6z"/></svg>
+          Files stay in this browser
+        </div>
+      </aside>
+
+      <section class="stage" id="stage" aria-label="3D viewport">
+        <canvas id="viewport"></canvas>
+        <div class="canvas-backdrop" id="canvasBackdrop"></div>
+
+        <div class="drop-zone" id="dropZone">
+          <div class="drop-card">
+            <div class="drop-icon">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V5m0 0L8 9m4-4 4 4M6 14H5a2 2 0 0 0-2 2v2a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-2a2 2 0 0 0-2-2h-1"/></svg>
+            </div>
+            <strong>Drop your 3D model</strong>
+            <span>GLB, GLTF, 3MF, OBJ, STL, FBX or USDZ</span>
+          </div>
+        </div>
+
+        <div class="placement-hint" id="placementHint" role="status" hidden>Click a surface to place the label ¬∑ Esc to cancel</div>
+
+        <div class="view-cube" aria-hidden="true">
+          <div class="cube-face">FRONT</div>
+        </div>
+
+        <div class="view-hint">
+          <span><i class="mouse-icon"></i> Orbit</span>
+          <span><i class="mouse-icon middle"></i> Pan</span>
+          <span><i class="scroll-icon"></i> Zoom</span>
+        </div>
+
+        <div class="render-status" id="renderStatus" role="status" aria-live="polite" hidden>
+          <span class="spinner"></span>
+          <span id="renderStatusText">Preparing model‚Ä¶</span>
+        </div>
+      </section>
+
+      <aside class="panel right-panel" aria-label="Appearance and export controls">
+        <div class="panel-tabs" role="tablist" aria-label="Right panel">
+          <button class="active" type="button" role="tab" aria-selected="true" data-side-tab="appearance">Appearance</button>
+          <button type="button" role="tab" aria-selected="false" data-side-tab="output">Output</button>
+        </div>
+
+        <div class="side-view active" id="appearanceView" data-side-view="appearance">
+          <div class="panel-scroll">
+            <section class="control-section appearance-selection-section">
+              <div class="section-heading"><span>Selected part</span><span class="selection-status" id="selectionStatus">None</span></div>
+              <div class="selected-part-card">
+                <div class="selection-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Zm0 0v9m8-4.5-8 4.5m-8-4.5 8 4.5"/></svg></div>
+                <div><strong id="selectedPartName">Click a part in the model</strong><span id="selectedPartMeta">Orbit normally; click without dragging to select.</span></div>
+              </div>
+              <label class="toggle-row compact-toggle"><span>Apply to matching material</span><input id="applyMatchingMaterial" type="checkbox" /><span class="toggle-ui"></span></label>
+            </section>
+
+            <section class="control-section">
+              <div class="section-heading"><span>Material library</span><span class="section-hint">Reusable</span></div>
+              <div class="material-toolbar">
+                <div class="select-wrap"><select id="materialCategoryFilter" aria-label="Filter material category"></select></div>
+                <button class="button secondary compact-button" id="autoAssignMaterials" type="button">Auto assign</button>
+              </div>
+              <div class="material-grid" id="materialLibraryGrid" role="group" aria-label="Material presets"></div>
+              <p class="material-library-empty" id="materialLibraryEmpty" hidden>No materials in this category.</p>
+              <div class="material-preset-editor">
+                <input id="materialPresetName" type="text" placeholder="Preset name" aria-label="Material preset name" />
+                <div class="select-wrap"><select id="materialPresetCategory" aria-label="Material preset category"></select></div>
+                <div class="material-preset-actions">
+                  <button class="button secondary" id="saveNewMaterialPreset" type="button" disabled>Save new</button>
+                  <button class="button secondary" id="updateMaterialPreset" type="button" disabled>Update</button>
+                  <button class="icon-button danger" id="deleteMaterialPreset" type="button" title="Delete material preset" aria-label="Delete material preset" disabled>√ó</button>
+                </div>
+              </div>
+              <div class="library-file-actions"><button id="exportMaterialLibrary" type="button">Export library</button><button id="importMaterialLibraryButton" type="button">Import</button><button id="resetMaterialLibrary" type="button">Restore defaults</button></div>
+              <input id="importMaterialLibraryInput" type="file" accept="application/json,.json" hidden />
+
+              <div class="color-control"><label for="materialColor">Base color</label><div class="color-input-wrap"><input id="materialColor" type="color" value="#252525" disabled /><input id="materialHex" type="text" value="#252525" maxlength="7" spellcheck="false" aria-label="Material hex color" disabled /></div></div>
+              <div class="control-row compact-control-row"><div class="range-heading"><label for="materialRoughness">Roughness</label><span class="range-number"><input id="materialRoughnessValue" type="number" min="0" max="100" step="1" value="50" aria-label="Material roughness percentage" disabled /></span></div><input id="materialRoughness" type="range" min="0" max="1" step="0.01" value="0.5" disabled /></div>
+              <div class="control-row compact-control-row"><div class="range-heading"><label for="materialMetalness">Metalness</label><span class="range-number"><input id="materialMetalnessValue" type="number" min="0" max="100" step="1" value="0" aria-label="Material metalness percentage" disabled /></span></div><input id="materialMetalness" type="range" min="0" max="1" step="0.01" value="0" disabled /></div>
+              <details class="material-advanced">
+                <summary>Advanced material controls</summary>
+                <div class="control-row compact-control-row"><div class="range-heading"><label for="materialClearcoat">Clearcoat</label><span class="range-number"><input id="materialClearcoatValue" type="number" min="0" max="100" step="1" value="0" disabled /></span></div><input id="materialClearcoat" type="range" min="0" max="1" step="0.01" value="0" disabled /></div>
+                <div class="control-row compact-control-row"><div class="range-heading"><label for="materialClearcoatRoughness">Coat roughness</label><span class="range-number"><input id="materialClearcoatRoughnessValue" type="number" min="0" max="100" step="1" value="50" disabled /></span></div><input id="materialClearcoatRoughness" type="range" min="0" max="1" step="0.01" value=".5" disabled /></div>
+                <div class="control-row compact-control-row"><div class="range-heading"><label for="materialTransmission">Transmission</label><span class="range-number"><input id="materialTransmissionValue" type="number" min="0" max="100" step="1" value="0" disabled /></span></div><input id="materialTransmission" type="range" min="0" max="1" step="0.01" value="0" disabled /></div>
+                <div class="control-row compact-control-row"><div class="range-heading"><label for="materialIor">IOR</label><span class="range-number"><input id="materialIorValue" type="number" min="1" max="2.5" step=".01" value="1.5" disabled /></span></div><input id="materialIor" type="range" min="1" max="2.5" step=".01" value="1.5" disabled /></div>
+                <div class="control-row compact-control-row"><div class="range-heading"><label for="materialOpacity">Opacity</label><span class="range-number"><input id="materialOpacityValue" type="number" min="0" max="100" step="1" value="100" disabled /></span></div><input id="materialOpacity" type="range" min="0" max="1" step=".01" value="1" disabled /></div>
+                <div class="control-row compact-control-row"><div class="range-heading"><label for="materialEnvIntensity">Reflections</label><span class="range-number"><input id="materialEnvIntensityValue" type="number" min="0" max="250" step="1" value="100" disabled /></span></div><input id="materialEnvIntensity" type="range" min="0" max="2.5" step=".01" value="1" disabled /></div>
+              </details>
+            </section>
+
+            <section class="control-section">
+              <div class="section-heading"><span>Surface textures</span><span class="section-hint">Uses model UVs</span></div>
+              <div class="asset-buttons texture-channel-grid">
+                <button class="asset-button" id="baseTextureButton" type="button" disabled><span>Color texture</span><small id="baseTextureStatus">None</small></button>
+                <button class="asset-button" id="normalTextureButton" type="button" disabled><span>Normal texture</span><small id="normalTextureStatus">None</small></button>
+                <button class="asset-button" id="roughnessTextureButton" type="button" disabled><span>Roughness</span><small id="roughnessTextureStatus">None</small></button>
+                <button class="asset-button" id="metalnessTextureButton" type="button" disabled><span>Metalness</span><small id="metalnessTextureStatus">None</small></button>
+                <button class="asset-button" id="aoTextureButton" type="button" disabled><span>Ambient occlusion</span><small id="aoTextureStatus">None</small></button>
+              </div>
+              <div class="control-row compact-control-row"><div class="range-heading"><label for="materialNormalStrength">Normal strength</label><span class="range-number"><input id="materialNormalStrengthValue" type="number" min="0" max="200" step="1" value="0" disabled /></span></div><input id="materialNormalStrength" type="range" min="0" max="2" step=".01" value="0" disabled /></div>
+              <div class="control-row compact-control-row"><div class="range-heading"><label for="materialTextureScale">Texture scale</label><span class="range-number"><input id="materialTextureScaleValue" type="number" min=".1" max="50" step=".1" value="1" disabled /></span></div><input id="materialTextureScale" type="range" min=".1" max="50" step=".1" value="1" disabled /></div>
+              <div class="control-row compact-control-row"><div class="range-heading"><label for="materialTextureRotation">Texture rotation</label><span class="range-number"><input id="materialTextureRotationValue" type="number" min="-180" max="180" step="1" value="0" disabled /></span></div><input id="materialTextureRotation" type="range" min="-180" max="180" step="1" value="0" disabled /></div>
+              <button class="text-button full-width-text-button" id="clearMaterialTextures" type="button" disabled>Clear selected textures</button>
+              <p class="texture-help">Select a UV-mapped part, then load PNG, JPG, or WebP maps. Color maps use normal color; normal, roughness, metalness, and ambient-occlusion maps should be non-color data.</p>
+              <input id="baseTextureInput" type="file" accept="image/png,image/jpeg,image/webp" hidden />
+              <input id="normalTextureInput" type="file" accept="image/png,image/jpeg,image/webp" hidden />
+              <input id="roughnessTextureInput" type="file" accept="image/png,image/jpeg,image/webp" hidden />
+              <input id="metalnessTextureInput" type="file" accept="image/png,image/jpeg,image/webp" hidden />
+              <input id="aoTextureInput" type="file" accept="image/png,image/jpeg,image/webp" hidden />
+            </section>
+
+            <section class="control-section label-section">
+              <div class="section-heading"><span>Labels</span><span class="preset-count" id="labelCount">0 placed</span></div>
+              <button class="button label-upload-button" id="addLabelButton" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M5 14v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/></svg>Apply label</button>
+              <input id="labelImageInput" type="file" accept="image/png,image/svg+xml,image/jpeg,image/webp" hidden />
+              <p class="label-help">Export from Illustrator as a transparent PNG or SVG. After choosing it, click the model surface where it belongs.</p>
+              <div class="label-list" id="labelList"></div>
+
+              <div class="label-controls" id="labelControls" hidden>
+                <div class="label-control-heading"><strong id="selectedLabelName">Label</strong><button class="icon-button label-delete" id="deleteSelectedLabel" type="button" title="Delete label" aria-label="Delete selected label"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 8l8 8M16 8l-8 8"/></svg></button></div>
+                <div class="label-flip-actions"><button class="button secondary" id="labelFlipX" type="button" aria-pressed="false">Flip horizontal</button><button class="button secondary" id="labelFlipY" type="button" aria-pressed="false">Flip vertical</button></div>
+                <div class="control-row compact-control-row"><div class="range-heading"><label for="labelScale">Size</label><span class="range-number has-unit"><input id="labelScaleValue" type="number" min="10" max="300" step="1" value="100" /><span>%</span></span></div><input id="labelScale" type="range" min="0.1" max="3" step="0.01" value="1" /></div>
+                <div class="control-row compact-control-row"><div class="range-heading"><label for="labelRotation">Rotate</label><span class="range-number has-unit"><input id="labelRotationValue" type="number" min="-180" max="180" step="1" value="0" /><span>¬∞</span></span></div><input id="labelRotation" type="range" min="-180" max="180" step="1" value="0" /></div>
+                <div class="control-row compact-control-row"><div class="range-heading"><label for="labelPositionX">Position X</label><span class="range-number has-unit"><input id="labelPositionXValue" type="number" min="-10" max="10" step="0.01" value="0" /><span>%</span></span></div><input id="labelPositionX" type="range" min="-10" max="10" step="0.01" value="0" /></div>
+                <div class="control-row compact-control-row"><div class="range-heading"><label for="labelPositionY">Position Y</label><span class="range-number has-unit"><input id="labelPositionYValue" type="number" min="-10" max="10" step="0.01" value="0" /><span>%</span></span></div><input id="labelPositionY" type="range" min="-10" max="10" step="0.01" value="0" /></div>
+                <div class="control-row compact-control-row"><div class="range-heading"><label for="labelLift">Surface offset</label><span class="range-number has-unit"><input id="labelLiftValue" type="number" min="0" max="2" step="0.05" value="0" /><span>%</span></span></div><input id="labelLift" type="range" min="0" max="2" step="0.01" value="0" /></div>
+              </div>
+            </section>
+          </div>
+
+          <div class="appearance-footer">
+            <button class="button secondary" id="loadAppearanceSetup" type="button">Open setup</button>
+            <button class="button primary" id="saveAppearanceSetup" type="button">Save setup</button>
+            <input id="appearanceSetupInput" type="file" accept=".json,.renderer.json,application/json" hidden />
+            <p>Portable setup keeps materials and labels together.</p>
+          </div>
+        </div>
+
+        <div class="side-view" id="outputView" data-side-view="output" hidden>
+          <div class="panel-scroll">
+            <section class="control-section export-section">
+              <div class="section-heading"><span>Output</span><span class="format-badge">PNG</span></div>
+              <label class="field-label" for="sizePreset">Size preset</label>
+              <div class="select-wrap"><select id="sizePreset"><option value="web">Web ¬∑ 2048 px</option><option value="print" selected>Print ¬∑ 4096 px</option><option value="social">Social ¬∑ 2400 √ó 3000</option><option value="custom">Custom</option></select></div>
+              <div class="dimensions"><label>Width <input id="exportWidth" type="number" min="256" max="8192" step="1" value="4096" /></label><button class="link-button active" id="ratioLock" type="button" title="Lock aspect ratio" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 8H7a4 4 0 0 0 0 8h2m6-8h2a4 4 0 0 1 0 8h-2m-7-4h8"/></svg></button><label>Height <input id="exportHeight" type="number" min="256" max="8192" step="1" value="4096" /></label></div>
+              <div class="export-summary"><span id="megapixels">16.8 megapixels</span><span id="aspectRatio">1:1</span></div>
+              <label class="toggle-row prominent-toggle"><div><span>Transparent background</span><small>Export with alpha channel</small></div><input id="transparentExport" type="checkbox" checked /><span class="toggle-ui"></span></label>
+            </section>
+
+            <section class="control-section">
+              <div class="section-heading"><span>Quality</span></div>
+              <label class="toggle-row"><span>Antialiasing</span><input id="antialiasing" type="checkbox" checked /><span class="toggle-ui"></span></label>
+              <label class="toggle-row"><span>High-quality shadows</span><input id="hqShadows" type="checkbox" checked /><span class="toggle-ui"></span></label>
+              <div class="control-row"><div class="range-heading"><label for="padding">Object padding</label><span class="range-number has-unit"><input id="paddingValue" type="number" min="2" max="30" step="1" value="12" aria-label="Object padding percentage" /><span>%</span></span></div><input id="padding" type="range" min="2" max="30" step="1" value="12" /></div>
+            </section>
+          </div>
+
+          <div class="export-footer">
+            <button class="button primary export-large" id="exportLarge" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v12m0 0l-4.5-4.5M12 16l4.5-4.5M5 18v1a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-1"/></svg><span>Render &amp; download<small id="exportDimensions">4096 √ó 4096 PNG</small></span></button>
+            <button class="button batch-export" id="batchExport" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M7 4v6M17 4v6M5 13h4v4H5zM10 13h4v4h-4zM15 13h4v4h-4zM12 19v2m0 0-2-2m2 2 2-2"/></svg><span>Download all 9 angles<small>ZIP ¬∑ current output settings</small></span></button>
+            <p>Single: 8192 px max ¬∑ Batch: 4096 px max</p>
+          </div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script type="module" src="./app.js?v=20261211-3"></script>
+</body>
+</html>
