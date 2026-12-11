@@ -140,6 +140,27 @@ input[type="range"]::-webkit-slider-thumb { appearance: none; width: 13px; heigh
 .preset-delete svg { width: 12px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .local-save-note { color: #596260; font-size: 8px; line-height: 1.45; margin: 9px 0 0; }
 
+.exploded-view-section { background: linear-gradient(180deg, rgba(125,194,68,.018), transparent 140px); }
+.explode-amount-row { margin-top: 0; }
+.explode-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin-top: 10px; }
+.explode-actions .text-button:first-child { border-color: rgba(125,194,68,.28); color: #dce7d5; }
+.explode-parts { margin-top: 12px; padding-top: 9px; border-top: 1px solid var(--line); }
+.explode-parts summary { color: #929b98; font-size: 9px; cursor: pointer; }
+.explode-parts[open] summary { color: #d8dddb; }
+.explode-part-toolbar { display: flex; justify-content: flex-end; gap: 10px; margin: 9px 0 6px; }
+.explode-part-toolbar button { padding: 0; border: 0; background: none; color: #78817f; font-size: 8px; cursor: pointer; }
+.explode-part-toolbar button:hover { color: var(--green); }
+.explode-part-list { max-height: 168px; overflow: auto; display: grid; gap: 4px; padding-right: 2px; scrollbar-width: thin; scrollbar-color: #38403e transparent; }
+.explode-part-empty { min-height: 42px; padding: 8px; display: grid; place-items: center; border: 1px dashed rgba(255,255,255,.08); border-radius: 7px; color: #68716f; text-align: center; font-size: 8px; line-height: 1.4; }
+.explode-part-item { min-height: 32px; display: grid; grid-template-columns: 28px minmax(0,1fr); align-items: center; border: 1px solid var(--line); border-radius: 7px; background: rgba(255,255,255,.018); overflow: hidden; }
+.explode-part-item.active { border-color: rgba(125,194,68,.28); background: rgba(125,194,68,.045); }
+.explode-part-item label { height: 100%; display: grid; place-items: center; cursor: pointer; }
+.explode-part-item input { accent-color: var(--green); }
+.explode-part-select { min-width: 0; height: 100%; padding: 0 8px; border: 0; border-left: 1px solid var(--line); background: transparent; color: #b6bfbc; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; font-size: 8px; cursor: pointer; }
+.explode-part-select:hover { color: #fff; background: rgba(255,255,255,.03); }
+.explode-preset-save { margin-top: 10px; }
+.explode-preset-list { margin-top: 7px; }
+
 .selection-status { color: #697370; font-size: 8px; letter-spacing: .04em; text-transform: none; }
 .selection-status.ready { color: var(--green); }
 .selected-part-card { min-height: 64px; padding: 10px; display: flex; align-items: center; gap: 10px; border: 1px solid var(--line); border-radius: 8px; background: rgba(255,255,255,.022); }
