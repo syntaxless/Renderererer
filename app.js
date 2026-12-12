@@ -35,9 +35,9 @@ const state = {
   centerline: { x: 0, y: 0, z: 0 },
   explodeAmount: 0,
   technicalMode: false,
-  technicalPalette: 'color',
-  technicalLineWeight: 1.5,
-  technicalEdgeAngle: 32,
+  technicalPalette: 'patent',
+  technicalLineWeight: 1.25,
+  technicalEdgeAngle: 5,
   baseObjectPosition: new THREE.Vector3(),
   basePivotPosition: new THREE.Vector3(),
   pivotReferenceSize: new THREE.Vector3(1, 1, 1),
@@ -70,6 +70,7 @@ let technicalPreviousPresentation = null;
 let technicalOutlineTimer = null;
 const technicalColorMaterials = new WeakMap();
 const technicalMonochromeMaterials = new WeakMap();
+const technicalPatentMaterials = new WeakMap();
 
 const scene = new THREE.Scene();
 const pivotRoot = new THREE.Group();
@@ -407,22 +408,24 @@ function setActiveCamera(type) {
 }
 
 function technicalMaterialFor(source) {
+  const patent = state.technicalPalette === 'patent';
   const monochrome = state.technicalPalette === 'monochrome';
-  const cache = monochrome ? technicalMonochromeMaterials : technicalColorMaterials;
+  const cache = patent ? technicalPatentMaterials : (monochrome ? technicalMonochromeMaterials : technicalColorMaterials);
   let material = cache.get(source);
   if (!material) {
     material = new THREE.MeshBasicMaterial();
     cache.set(source, material);
   }
   const sourceColor = source?.color?.isColor ? source.color : new THREE.Color(0xd8ddda);
-  material.color.copy(monochrome ? new THREE.Color(0xcbd1ce) : sourceColor).lerp(new THREE.Color(0xffffff), monochrome ? .04 : .12);
-  material.map = monochrome ? null : (source?.map || null);
-  material.alphaMap = source?.alphaMap || null;
-  material.opacity = Number(source?.opacity ?? 1);
-  material.transparent = Boolean(source?.transparent || material.opacity < 1);
-  material.alphaTest = Number(source?.alphaTest ?? 0);
+  if (patent) material.color.set(0xffffff);
+  else material.color.copy(monochrome ? new THREE.Color(0xcbd1ce) : sourceColor).lerp(new THREE.Color(0xffffff), monochrome ? .04 : .12);
+  material.map = patent || monochrome ? null : (source?.map || null);
+  material.alphaMap = patent ? null : (source?.alphaMap || null);
+  material.opacity = patent ? 1 : Number(source?.opacity ?? 1);
+  material.transparent = patent ? false : Boolean(source?.transparent || material.opacity < 1);
+  material.alphaTest = patent ? 0 : Number(source?.alphaTest ?? 0);
   material.side = source?.side ?? THREE.FrontSide;
-  material.vertexColors = Boolean(source?.vertexColors);
+  material.vertexColors = patent ? false : Boolean(source?.vertexColors);
   material.depthTest = source?.depthTest !== false;
   material.depthWrite = source?.depthWrite !== false;
   material.toneMapped = false;
@@ -434,7 +437,14 @@ function beginTechnicalMaterialPass() {
   if (!state.technicalMode || !currentObject) return [];
   const swaps = [];
   currentObject.traverse((node) => {
-    if (!node.isMesh || node.userData.isProductLabel || node.userData.isTechnicalOutline || !node.material) return;
+    if (!node.isMesh || node.userData.isTechnicalOutline || !node.material) return;
+    if (node.userData.isProductLabel) {
+      if (state.technicalPalette === 'patent') {
+        swaps.push({ node, visible: node.visible });
+        node.visible = false;
+      }
+      return;
+    }
     const original = node.material;
     node.material = Array.isArray(original)
       ? original.map((material) => technicalMaterialFor(material))
@@ -445,7 +455,10 @@ function beginTechnicalMaterialPass() {
 }
 
 function restoreTechnicalMaterialPass(swaps) {
-  swaps.forEach(({ node, original }) => { node.material = original; });
+  swaps.forEach(({ node, original, visible }) => {
+    if (typeof visible === 'boolean') node.visible = visible;
+    else node.material = original;
+  });
 }
 
 function updateTechnicalOutlineResolution() {
@@ -497,10 +510,10 @@ function rebuildTechnicalOutlines() {
     const geometry = new LineSegmentsGeometry().fromEdgesGeometry(thinEdges);
     thinEdges.dispose();
     const material = new LineMaterial({
-      color: 0x252a28,
+      color: 0x000000,
       linewidth: state.technicalLineWeight,
-      transparent: true,
-      opacity: .94,
+      transparent: false,
+      opacity: 1,
       depthTest: true,
       depthWrite: false,
       worldUnits: false,
@@ -518,7 +531,7 @@ function rebuildTechnicalOutlines() {
       const baseOutlineOffset = Math.max((mesh.geometry.boundingSphere?.radius || 1) * .0075, .0015);
       const silhouetteMaterial = new THREE.ShaderMaterial({
         uniforms: {
-          color: { value: new THREE.Color(0x252a28) },
+          color: { value: new THREE.Color(0x000000) },
           offset: { value: baseOutlineOffset * state.technicalLineWeight / 1.5 },
         },
         vertexShader: `
@@ -530,10 +543,10 @@ function rebuildTechnicalOutlines() {
         `,
         fragmentShader: `
           uniform vec3 color;
-          void main() { gl_FragColor = vec4(color, 0.96); }
+          void main() { gl_FragColor = vec4(color, 1.0); }
         `,
         side: THREE.BackSide,
-        transparent: true,
+        transparent: false,
         depthTest: true,
         depthWrite: false,
       });

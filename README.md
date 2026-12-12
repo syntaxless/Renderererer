@@ -26,7 +26,7 @@ This repository deploys automatically to GitHub Pages from the `main` branch.
 - Automatically center imported models around a stable three-axis pivot, with advanced manual correction when source geometry is offset
 - Create exploded views with per-part inclusion, quick reassembly and framing, and model-specific saved presets
 - Keep placed labels attached to their model part while the assembly is exploded
-- Turn assembled or exploded models into marketing-focused technical illustrations with orthographic framing, adjustable outlines, and color or monochrome surfaces
+- Turn assembled or exploded models into patent-style marketing illustrations with white fills, black linework, orthographic framing, and adjustable edge detail
 - Save reusable appearance and camera setups
 - Export high-resolution transparent PNGs or all nine preset angles as a ZIP
 
